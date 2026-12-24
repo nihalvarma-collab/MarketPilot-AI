@@ -23,9 +23,16 @@ from marketpilot.agents.market_research import (
     MarketResearchInput,
     MarketResearchReport,
 )
+from marketpilot.agents.registry import (
+    AgentMetadata,
+    AgentRegistry,
+    build_default_registry,
+)
 
 __all__ = [
+    "AgentMetadata",
     "AgentOutput",
+    "AgentRegistry",
     "BaseAgent",
     "BusinessProfileInput",
     "CampaignRequest",
@@ -40,4 +47,5 @@ __all__ = [
     "MarketResearchAgent",
     "MarketResearchInput",
     "MarketResearchReport",
+    "build_default_registry",
 ]

@@ -8,6 +8,7 @@ from marketpilot.agents.content_copywriting.schemas import (
     ContentPackage,
 )
 from marketpilot.llm import LLMRequest, LLMResponse, UntrustedContextBlock
+from marketpilot.validation import check_prohibited_claims
 
 
 class ContentCopywritingAgent(BaseAgent[ContentCopywritingInput, ContentPackage]):
@@ -66,21 +67,17 @@ class ContentCopywritingAgent(BaseAgent[ContentCopywritingInput, ContentPackage]
     ) -> tuple[ContentPackage, tuple[str, ...], tuple[str, ...], tuple[str, ...], bool]:
         package = response.parsed_output
 
-        # Lightweight deterministic screening against business prohibited claims.
+        # Lightweight deterministic screening delegated to shared validator.
         # Full Brand Safety & Compliance Agent is planned for Phase 8.
-        risk_flags: list[str] = []
-        prohibited = [
-            claim.strip().lower()
-            for claim in agent_input.business_profile.prohibited_claims
-            if claim.strip()
-        ]
-        for asset in package.assets:
-            combined = f"{asset.headline} {asset.body} {asset.cta}".lower()
-            for claim in prohibited:
-                if claim in combined:
-                    risk_flags.append(
-                        f"prohibited_claim:{asset.asset_id}:{claim}"
-                    )
+        texts_by_source = {
+            asset.asset_id: f"{asset.headline} {asset.body} {asset.cta}"
+            for asset in package.assets
+        }
+        safety_report = check_prohibited_claims(
+            texts_by_source,
+            agent_input.business_profile.prohibited_claims,
+        )
+        risk_flags = safety_report.risk_flags
 
         assumptions: list[str] = []
         evidence_sources: list[str] = []
@@ -90,4 +87,4 @@ class ContentCopywritingAgent(BaseAgent[ContentCopywritingInput, ContentPackage]
             )
             evidence_sources.append("synthetic_demo_data")
 
-        return package, tuple(assumptions), tuple(evidence_sources), tuple(risk_flags), True
+        return package, tuple(assumptions), tuple(evidence_sources), risk_flags, True

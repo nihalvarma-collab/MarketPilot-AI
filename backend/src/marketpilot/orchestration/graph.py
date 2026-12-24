@@ -28,14 +28,20 @@ from marketpilot.agents import (
 )
 from marketpilot.core.config import Settings
 from marketpilot.core.errors import (
-    ConfigurationError,
     KillSwitchActiveError,
     MarketPilotError,
     ValidationFailureError,
 )
 from marketpilot.core.logging import reset_correlation_id, set_correlation_id
-from marketpilot.core.tenant import Permission, WorkspaceMode
+from marketpilot.core.tenant import Permission
 from marketpilot.llm import LLMProvider
+from marketpilot.orchestration.guards import (
+    can_retry_attempt,
+    check_kill_switch,
+    check_simulated_output_invariant,
+    check_step_limit,
+    check_workspace_mode_allowed,
+)
 from marketpilot.orchestration.state import (
     ExecutionStepRecord,
     FinalWorkflowOutput,
@@ -160,11 +166,11 @@ class MasterOrchestrator:
         return builder.compile()
 
     def _check_kill_switch(self, state: WorkflowState) -> None:
-        if self._settings.global_kill_switch or state.get("kill_switch_active", False):
-            raise KillSwitchActiveError(
-                "Workflow halted because the kill switch is active.",
-                details={"workflow_run_id": state["workflow_run_id"]},
-            )
+        check_kill_switch(
+            global_kill_switch=self._settings.global_kill_switch,
+            workspace_kill_switch=state.get("kill_switch_active", False),
+            workflow_run_id=state["workflow_run_id"],
+        )
 
     def _fail_state(
         self,
@@ -219,12 +225,7 @@ class MasterOrchestrator:
             self._check_kill_switch(state)
             tenant.require_permission(Permission.RUN_CAMPAIGNS)
 
-            if tenant.workspace_mode == WorkspaceMode.REAL:
-                raise ConfigurationError(
-                    "Real Business Mode execution is not yet enabled (planned for Phase 11). "
-                    "Use WorkspaceMode.DEMO for Phase 3 workflows.",
-                    code="REAL_MODE_NOT_ENABLED",
-                )
+            check_workspace_mode_allowed(workspace_mode=tenant.workspace_mode)
         except KillSwitchActiveError as exc:
             return self._fail_state(
                 state,
@@ -294,14 +295,12 @@ class MasterOrchestrator:
                 status=WorkflowStatus.CANCELLED,
             )
 
-        if current_steps >= max_steps:
+        try:
+            check_step_limit(current_steps=current_steps, max_steps=max_steps)
+        except ValidationFailureError as exc:
             return self._fail_state(
                 state,
-                ValidationFailureError(
-                    f"Exceeded max agent steps limit ({max_steps}).",
-                    code="STEP_LIMIT_EXCEEDED",
-                    retryable=False,
-                ),
+                exc,
                 node_name=node_name,
                 agent_id=agent.agent_id,
                 attempt_number=attempt,
@@ -311,7 +310,6 @@ class MasterOrchestrator:
         attempt_counts[node_name] = attempt
         step_num = current_steps + 1
         artifact_id = f"{state['workflow_run_id']}:{agent.agent_id}:v1"
-        max_attempts = state["max_retries_per_agent"] + 1
 
         try:
             output = await agent.run(
@@ -322,14 +320,18 @@ class MasterOrchestrator:
                 seed_key=state["campaign_request"].seed_key,
                 input_artifact_ids=input_artifact_ids,
             )
-            if state["tenant_context"].is_demo and not output.is_simulated:
-                raise ValidationFailureError(
-                    "Non-simulated agent output rejected inside Demo Mode workspace.",
-                    code="NON_SIMULATED_OUTPUT_IN_DEMO",
-                    retryable=False,
-                )
+            check_simulated_output_invariant(
+                is_demo=state["tenant_context"].is_demo,
+                output_is_simulated=output.is_simulated,
+            )
         except MarketPilotError as exc:
-            should_retry = exc.retryable and attempt < max_attempts and step_num < max_steps
+            should_retry = can_retry_attempt(
+                attempt_number=attempt,
+                max_retries=state["max_retries_per_agent"],
+                retryable=exc.retryable,
+                step_count_after_attempt=step_num,
+                max_steps=max_steps,
+            )
             update = self._fail_state(
                 state,
                 exc,

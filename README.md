@@ -2,7 +2,7 @@
 
 An autonomous multi-agent AI marketing platform for businesses.
 
-> **Status: Phase 3 — Master AI Orchestrator & Initial 3 Agents** — A working LangGraph `MasterOrchestrator` coordinates **Market Research**, **Campaign Strategy**, and **Content & Copywriting** offline in **Mock / Demo Mode** (fictional BrewNest Coffee data). Remaining 7 agents, database persistence, FastAPI endpoints, Next.js frontend, and Gemini API integration are **planned** and not yet implemented.
+> **Status: Phases 2–5 Foundation Complete (Offline Demo Mode)** — The LangGraph `MasterOrchestrator`, initial 3 active agents (**Market Research**, **Campaign Strategy**, **Content & Copywriting**), DAG task planner, reusable guards, central agent registry, deterministic tool policy & simulated execution sink, shared brand-safety validator, LangGraph `interrupt()` approval pause/resume stub, and BrewNest Coffee Workflow A & B mock fixtures are implemented and tested offline. Database persistence (Phase 6), remaining 7 agents, FastAPI API, Next.js frontend, and Gemini API integration are **planned** and not yet implemented.
 
 ---
 
@@ -104,26 +104,40 @@ No `.env` file, API keys, database, or Docker installation are required.
 
 ## Current Development Status
 
-**Stage:** Phase 3 — Master AI Orchestrator & Initial 3 Agents
+**Stage:** Phases 2–5 Foundation Complete (Offline Demo Mode — before Phase 6 Database)
 
 What exists right now:
 - Local Python 3.12.10 virtual environment (`.venv/`) with editable `marketpilot` backend package (`langgraph`, `pydantic`, `pydantic-settings`, `pytest`, `pytest-asyncio`, `ruff`)
 - Local Git repository (`main` branch) with `.gitignore` and `.env.example`
 - Approved Phase 1 architecture decisions (`docs/adr/0001-phase-1-architecture-decisions.md`)
-- Backend foundation (`backend/src/marketpilot/core/` and `llm/`):
+- Core backend foundation (`backend/src/marketpilot/core/` and `llm/`):
   - Pydantic `Settings` (Mock Mode requires no API keys)
   - Structured JSON logging, correlation IDs, and secret redaction
   - Domain exception hierarchy, API error envelopes, and RBAC `TenantContext`
   - Provider-agnostic `LLMProvider` protocol, prompt delimiter helper, and deterministic `MockLLMProvider`
-- Phase 3 orchestration (`backend/src/marketpilot/agents/`, `demo/`, `orchestration/`, `cli.py`):
-  - Initial 3 agents: **Market Research**, **Campaign Strategy**, **Content & Copywriting**
-  - Fictional **BrewNest Coffee** Demo Mode fixtures (`is_simulated=True`, zero external actions)
-  - LangGraph `MasterOrchestrator` with shared `WorkflowState`, conditional routing, bounded retries, step limits, kill-switch/RBAC guards, and deterministic Mock Mode runs
+- Agents, registry, & deterministic safety (`backend/src/marketpilot/agents/`, `validation/`):
+  - Initial 3 active agents: **Market Research**, **Campaign Strategy**, **Content & Copywriting**
+  - `agents/registry.py`: central registry for all 10 agents (3 active with tool allow-lists, 7 marked `planned`)
+  - `validation/brand_safety.py`: reusable deterministic prohibited-claim validator (reused by `ContentCopywritingAgent`)
+- Orchestration, policy, & Demo Mode (`backend/src/marketpilot/orchestration/`, `tools/`, `demo/`, `cli.py`):
+  - `orchestration/planner.py`: deterministic intent classification & validated `TaskPlan` DAG (cycle, self-dep, duplicate, and unknown-dep rejection)
+  - `orchestration/guards.py`: reusable kill-switch, step-limit, retry-budget, mode, simulated-invariant, budget-cap, and token-cap guards
+  - `orchestration/graph.py`: LangGraph `MasterOrchestrator` with shared `WorkflowState`, conditional routing, and bounded retries
+  - `orchestration/approval_flow.py`: LangGraph `interrupt()` human approval pause/resume stub using `InMemorySaver` (never executes before verified, unexpired, hash-matching approval)
+  - `tools/policy.py`: deterministic `ToolPolicyEngine` enforcing kill switches, agent tool allow-lists, RBAC, mode isolation, budget caps, and payload-hash-bound approvals (real external tools blocked by default)
+  - `tools/simulated_sink.py`: safe Demo Mode `SimulatedExecutionSink` (`is_simulated=True`, `external_network_called=False`, idempotency deduplication)
+  - `demo/brewnest_data.py` & `demo/workflow_b_seo.py`: fictional BrewNest Coffee fixtures for Workflow A (full campaign) and Workflow B (90-day SEO plan; SEO agent itself remains `planned` for Phase 8A)
 - Unit & integration test suite (`backend/tests/`) passing under `pytest`
 
+Known limitations:
+- `ApprovalWorkflowStub` uses LangGraph's `InMemorySaver` — checkpoints exist only in process memory, are lost on restart, and are not shared across multiple workers (replaced by PostgreSQL persistence in Phase 6).
+- Remaining **7 agents** (including SEO & Keyword and full Brand Safety & Compliance) are registered as `planned` metadata only and not implemented yet.
+- Real Business Mode (`WorkspaceMode.REAL`), real external adapters (`real_publish_social`, `real_send_email`), and `LLM_PROVIDER=gemini` remain intentionally blocked.
+- No PostgreSQL database, Alembic migrations, FastAPI HTTP server, or Next.js frontend exist yet.
+
 Not yet started:
-- PostgreSQL (Neon Cloud) schema & migrations
-- FastAPI REST API
-- Remaining 7 AI agents
-- Next.js frontend dashboard
-- Security hardening, persistent approval queues, & Real Business Mode / Gemini integration
+- PostgreSQL (Neon Cloud) schema & migrations — Phase 6
+- FastAPI REST API — Phase 7
+- Remaining 7 AI agents — Phase 8
+- Next.js frontend dashboard — Phase 9
+- Security hardening & Real Business Mode / Gemini integration — Phases 10–11
