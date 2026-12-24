@@ -13,6 +13,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel
 
@@ -35,6 +36,11 @@ from marketpilot.core.errors import (
 from marketpilot.core.logging import reset_correlation_id, set_correlation_id
 from marketpilot.core.tenant import Permission
 from marketpilot.llm import LLMProvider
+from marketpilot.orchestration.checkpointer import (
+    build_checkpoint_tenant_metadata,
+    build_tenant_thread_id,
+    validate_tenant_thread_id,
+)
 from marketpilot.orchestration.guards import (
     can_retry_attempt,
     check_kill_switch,
@@ -43,8 +49,11 @@ from marketpilot.orchestration.guards import (
     check_workspace_mode_allowed,
 )
 from marketpilot.orchestration.state import (
+    CampaignStrategyOutput,
+    ContentCopywritingOutput,
     ExecutionStepRecord,
     FinalWorkflowOutput,
+    MarketResearchOutput,
     WorkflowInput,
     WorkflowState,
     WorkflowStatus,
@@ -101,12 +110,14 @@ class MasterOrchestrator:
         market_research_agent: BaseAgent[Any, Any] | None = None,
         campaign_strategy_agent: BaseAgent[Any, Any] | None = None,
         content_copywriting_agent: BaseAgent[Any, Any] | None = None,
+        checkpointer: BaseCheckpointSaver[Any] | None = None,
     ) -> None:
         self._llm_provider = llm_provider
         self._settings = settings
         self._market_research_agent = market_research_agent or MarketResearchAgent()
         self._campaign_strategy_agent = campaign_strategy_agent or CampaignStrategyAgent()
         self._content_copywriting_agent = content_copywriting_agent or ContentCopywritingAgent()
+        self._checkpointer = checkpointer
         self._graph = self._build_graph()
 
     def get_graph(self) -> Any:
@@ -163,6 +174,8 @@ class MasterOrchestrator:
         builder.add_edge("finalize_success", END)
         builder.add_edge("finalize_failure", END)
 
+        if self._checkpointer is not None:
+            return builder.compile(checkpointer=self._checkpointer)
         return builder.compile()
 
     def _check_kill_switch(self, state: WorkflowState) -> None:
@@ -274,6 +287,7 @@ class MasterOrchestrator:
         *,
         node_name: str,
         output_key: str,
+        output_model: type[AgentOutput[Any]],
         agent: BaseAgent[Any, Any],
         agent_input: BaseModel,
         input_artifact_ids: tuple[str, ...] = (),
@@ -323,6 +337,14 @@ class MasterOrchestrator:
             check_simulated_output_invariant(
                 is_demo=state["tenant_context"].is_demo,
                 output_is_simulated=output.is_simulated,
+            )
+            # Re-wrap generic AgentOutput into a concrete module-level subclass
+            # so checkpoint serialization preserves the typed payload safely.
+            output = output_model(
+                **{
+                    field_name: getattr(output, field_name)
+                    for field_name in AgentOutput.model_fields
+                }
             )
         except MarketPilotError as exc:
             should_retry = can_retry_attempt(
@@ -404,6 +426,7 @@ class MasterOrchestrator:
             state,
             node_name="market_research",
             output_key="research_output",
+            output_model=MarketResearchOutput,
             agent=self._market_research_agent,
             agent_input=agent_input,
         )
@@ -430,6 +453,7 @@ class MasterOrchestrator:
             state,
             node_name="campaign_strategy",
             output_key="strategy_output",
+            output_model=CampaignStrategyOutput,
             agent=self._campaign_strategy_agent,
             agent_input=agent_input,
             input_artifact_ids=(research_output.artifact_id,),
@@ -459,6 +483,7 @@ class MasterOrchestrator:
             state,
             node_name="content_copywriting",
             output_key="copywriting_output",
+            output_model=ContentCopywritingOutput,
             agent=self._content_copywriting_agent,
             agent_input=agent_input,
             input_artifact_ids=(research_output.artifact_id, strategy_output.artifact_id),
@@ -544,9 +569,25 @@ class MasterOrchestrator:
         workflow_input: WorkflowInput,
         *,
         workflow_run_id: str | None = None,
+        thread_id: str | None = None,
     ) -> FinalWorkflowOutput:
         """Execute the full orchestrated campaign workflow safely and return final output."""
         run_id = workflow_run_id or _derive_workflow_run_id(workflow_input)
+        resolved_thread_id: str | None = None
+        if thread_id is not None:
+            validate_tenant_thread_id(
+                thread_id,
+                workflow_input.tenant_context,
+                expected_kind="workflow",
+            )
+            resolved_thread_id = thread_id
+        elif self._checkpointer is not None:
+            resolved_thread_id = build_tenant_thread_id(
+                workflow_input.tenant_context,
+                "workflow",
+                run_id,
+            )
+
         token = set_correlation_id(workflow_input.correlation_id)
 
         initial_state: WorkflowState = {
@@ -574,10 +615,17 @@ class MasterOrchestrator:
         }
 
         recursion_limit = workflow_input.max_agent_steps * 2 + 6
+        config: dict[str, Any] = {"recursion_limit": recursion_limit}
+        if resolved_thread_id is not None:
+            config["configurable"] = {"thread_id": resolved_thread_id}
+            config["metadata"] = build_checkpoint_tenant_metadata(
+                workflow_input.tenant_context,
+                kind="workflow",
+            )
         try:
             final_state = await self._graph.ainvoke(
                 initial_state,
-                config={"recursion_limit": recursion_limit},
+                config=config,
             )
         finally:
             reset_correlation_id(token)

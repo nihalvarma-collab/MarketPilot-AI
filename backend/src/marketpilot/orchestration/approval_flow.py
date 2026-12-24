@@ -17,13 +17,23 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, TypedDict
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
-from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 from pydantic import BaseModel, ConfigDict, Field
 
-from marketpilot.core.errors import AuthorizationError, MarketPilotError
+from marketpilot.core.errors import (
+    AuthorizationError,
+    ConfigurationError,
+    MarketPilotError,
+    NotFoundError,
+)
 from marketpilot.core.tenant import ROLE_PERMISSIONS, Permission, Role, TenantContext
+from marketpilot.orchestration.checkpointer import (
+    build_checkpoint_tenant_metadata,
+    create_in_memory_checkpointer,
+    validate_tenant_thread_id,
+    verify_checkpoint_tenant_context,
+)
 from marketpilot.orchestration.guards import check_kill_switch
 from marketpilot.tools.policy import (
     ApprovalRecord,
@@ -104,7 +114,9 @@ class ApprovalWorkflowStub:
         checkpointer: BaseCheckpointSaver[Any] | None = None,
     ) -> None:
         self._sink = sink
-        self._checkpointer = checkpointer if checkpointer is not None else InMemorySaver()
+        self._checkpointer = (
+            checkpointer if checkpointer is not None else create_in_memory_checkpointer()
+        )
         self._graph = self._build_graph()
 
     def _build_graph(self) -> Any:
@@ -330,7 +342,7 @@ class ApprovalWorkflowStub:
             decision_notes=raw_state.get("decision_notes", ""),
         )
 
-    def start(
+    def _prepare_start_inputs(
         self,
         *,
         thread_id: str,
@@ -343,8 +355,13 @@ class ApprovalWorkflowStub:
         idempotency_key: str | None = None,
         global_kill_switch: bool = False,
         workspace_kill_switch: bool = False,
-    ) -> ApprovalFlowResult:
-        """Start the approval graph and pause cleanly before any action executes."""
+    ) -> tuple[ApprovalGraphState, dict[str, Any]]:
+        if not isinstance(tenant_context, TenantContext):
+            raise ConfigurationError(
+                "A verified TenantContext is required to start an approval workflow.",
+                code="TENANT_CONTEXT_REQUIRED",
+            )
+        validate_tenant_thread_id(thread_id, tenant_context, expected_kind="approval")
         expiry = (
             expires_at
             if expires_at is not None
@@ -362,20 +379,174 @@ class ApprovalWorkflowStub:
             "global_kill_switch": global_kill_switch,
             "workspace_kill_switch": workspace_kill_switch,
         }
-        config = {"configurable": {"thread_id": thread_id}}
+        config: dict[str, Any] = {
+            "configurable": {"thread_id": thread_id},
+            "metadata": build_checkpoint_tenant_metadata(tenant_context, kind="approval"),
+        }
+        return initial_state, config
+
+    def _validate_resume_inputs(
+        self,
+        *,
+        thread_id: str,
+        tenant_context: TenantContext,
+    ) -> dict[str, Any]:
+        if not isinstance(tenant_context, TenantContext):
+            raise ConfigurationError(
+                "A verified TenantContext is required to resume an approval workflow.",
+                code="TENANT_CONTEXT_REQUIRED",
+            )
+        validate_tenant_thread_id(thread_id, tenant_context, expected_kind="approval")
+        return {"configurable": {"thread_id": thread_id}}
+
+    def _authorize_resume_snapshot(
+        self,
+        *,
+        thread_id: str,
+        tenant_context: TenantContext,
+        decision: ApprovalDecisionInput,
+        snapshot: Any,
+    ) -> None:
+        if snapshot is None or not snapshot.values:
+            raise NotFoundError(
+                "Approval thread not found.",
+                code="APPROVAL_THREAD_NOT_FOUND",
+            )
+
+        verify_checkpoint_tenant_context(
+            thread_id=thread_id,
+            caller_tenant=tenant_context,
+            stored_values=snapshot.values,
+            stored_metadata=snapshot.metadata,
+            expected_kind="approval",
+        )
+
+        # Require caller role authorization before invoking Command(resume=...).
+        if Permission.APPROVE_ACTIONS not in ROLE_PERMISSIONS[tenant_context.role]:
+            raise AuthorizationError(
+                f"Role '{tenant_context.role.value}' cannot approve or reject actions.",
+                code="APPROVER_PERMISSION_REQUIRED",
+            )
+        if decision.decider_role != tenant_context.role:
+            raise AuthorizationError(
+                "Decision role does not match the caller's verified TenantContext role.",
+                code="APPROVER_ROLE_MISMATCH",
+            )
+
+    def start(
+        self,
+        *,
+        thread_id: str,
+        tenant_context: TenantContext,
+        action_type: SimulatedActionType,
+        tool_name: str,
+        agent_id: str,
+        payload: dict[str, Any],
+        expires_at: datetime | None = None,
+        idempotency_key: str | None = None,
+        global_kill_switch: bool = False,
+        workspace_kill_switch: bool = False,
+    ) -> ApprovalFlowResult:
+        """Start the approval graph and pause cleanly before any action executes."""
+        initial_state, config = self._prepare_start_inputs(
+            thread_id=thread_id,
+            tenant_context=tenant_context,
+            action_type=action_type,
+            tool_name=tool_name,
+            agent_id=agent_id,
+            payload=payload,
+            expires_at=expires_at,
+            idempotency_key=idempotency_key,
+            global_kill_switch=global_kill_switch,
+            workspace_kill_switch=workspace_kill_switch,
+        )
         raw_state = self._graph.invoke(initial_state, config=config)
+        return self._to_result(thread_id, raw_state)
+
+    async def astart(
+        self,
+        *,
+        thread_id: str,
+        tenant_context: TenantContext,
+        action_type: SimulatedActionType,
+        tool_name: str,
+        agent_id: str,
+        payload: dict[str, Any],
+        expires_at: datetime | None = None,
+        idempotency_key: str | None = None,
+        global_kill_switch: bool = False,
+        workspace_kill_switch: bool = False,
+    ) -> ApprovalFlowResult:
+        """Async start matching ``AsyncPostgresSaver`` and ``InMemorySaver``."""
+        initial_state, config = self._prepare_start_inputs(
+            thread_id=thread_id,
+            tenant_context=tenant_context,
+            action_type=action_type,
+            tool_name=tool_name,
+            agent_id=agent_id,
+            payload=payload,
+            expires_at=expires_at,
+            idempotency_key=idempotency_key,
+            global_kill_switch=global_kill_switch,
+            workspace_kill_switch=workspace_kill_switch,
+        )
+        raw_state = await self._graph.ainvoke(initial_state, config=config)
         return self._to_result(thread_id, raw_state)
 
     def resume(
         self,
         *,
         thread_id: str,
+        tenant_context: TenantContext,
         decision: ApprovalDecisionInput,
     ) -> ApprovalFlowResult:
-        """Resume a paused approval thread with a validated human decision."""
-        config = {"configurable": {"thread_id": thread_id}}
+        """Resume a paused approval thread after strict tenant and role verification."""
+        config = self._validate_resume_inputs(
+            thread_id=thread_id,
+            tenant_context=tenant_context,
+        )
+        snapshot = self._graph.get_state(config)
+        self._authorize_resume_snapshot(
+            thread_id=thread_id,
+            tenant_context=tenant_context,
+            decision=decision,
+            snapshot=snapshot,
+        )
+        resume_config = {
+            **config,
+            "metadata": build_checkpoint_tenant_metadata(tenant_context, kind="approval"),
+        }
         raw_state = self._graph.invoke(
             Command(resume=decision.model_dump(mode="json")),
-            config=config,
+            config=resume_config,
+        )
+        return self._to_result(thread_id, raw_state)
+
+    async def aresume(
+        self,
+        *,
+        thread_id: str,
+        tenant_context: TenantContext,
+        decision: ApprovalDecisionInput,
+    ) -> ApprovalFlowResult:
+        """Async resume with identical fail-closed tenant and role verification."""
+        config = self._validate_resume_inputs(
+            thread_id=thread_id,
+            tenant_context=tenant_context,
+        )
+        snapshot = await self._graph.aget_state(config)
+        self._authorize_resume_snapshot(
+            thread_id=thread_id,
+            tenant_context=tenant_context,
+            decision=decision,
+            snapshot=snapshot,
+        )
+        resume_config = {
+            **config,
+            "metadata": build_checkpoint_tenant_metadata(tenant_context, kind="approval"),
+        }
+        raw_state = await self._graph.ainvoke(
+            Command(resume=decision.model_dump(mode="json")),
+            config=resume_config,
         )
         return self._to_result(thread_id, raw_state)

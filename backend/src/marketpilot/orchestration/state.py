@@ -17,6 +17,18 @@ from marketpilot.agents.market_research.schemas import MarketResearchReport
 from marketpilot.core.tenant import TenantContext, WorkspaceMode
 
 
+class MarketResearchOutput(AgentOutput[MarketResearchReport]):
+    """Concrete checkpoint-safe AgentOutput envelope for Market Research."""
+
+
+class CampaignStrategyOutput(AgentOutput[CampaignStrategyBrief]):
+    """Concrete checkpoint-safe AgentOutput envelope for Campaign Strategy."""
+
+
+class ContentCopywritingOutput(AgentOutput[ContentPackage]):
+    """Concrete checkpoint-safe AgentOutput envelope for Content & Copywriting."""
+
+
 class WorkflowStatus(StrEnum):
     """Lifecycle status of an orchestrated campaign workflow run."""
 
@@ -102,9 +114,9 @@ class WorkflowState(TypedDict, total=False):
     is_simulated: bool
     step_count: int
     attempt_counts: dict[str, int]
-    research_output: AgentOutput[MarketResearchReport] | None
-    strategy_output: AgentOutput[CampaignStrategyBrief] | None
-    copywriting_output: AgentOutput[ContentPackage] | None
+    research_output: MarketResearchOutput | None
+    strategy_output: CampaignStrategyOutput | None
+    copywriting_output: ContentCopywritingOutput | None
     pending_retry_node: str | None
     last_error: dict[str, Any] | None
     warnings: list[str]

@@ -20,7 +20,6 @@ from marketpilot.core.errors import (
     NotFoundError,
 )
 from marketpilot.core.tenant import ROLE_PERMISSIONS, Permission, Role, TenantContext, WorkspaceMode
-from marketpilot.orchestration.guards import check_budget_limit, check_kill_switch
 
 ApprovalStatus = Literal["pending", "approved", "rejected", "expired", "superseded"]
 
@@ -129,6 +128,9 @@ class ToolPolicyEngine:
         now: datetime | None = None,
     ) -> ToolPolicyDecision:
         """Validate kill switch, allow-list, RBAC, mode, budget, and approval."""
+        # Lazy import avoids circular initialization with orchestration.approval_flow.
+        from marketpilot.orchestration.guards import check_budget_limit, check_kill_switch
+
         current_time = now if now is not None else datetime.now(tz=UTC)
         checks_passed: list[str] = []
 

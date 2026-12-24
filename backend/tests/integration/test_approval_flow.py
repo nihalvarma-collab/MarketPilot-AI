@@ -2,9 +2,16 @@
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
+from marketpilot.core.errors import AuthorizationError
 from marketpilot.core.tenant import Role
 from marketpilot.demo import create_demo_tenant_context
-from marketpilot.orchestration import ApprovalDecisionInput, ApprovalWorkflowStub
+from marketpilot.orchestration import (
+    ApprovalDecisionInput,
+    ApprovalWorkflowStub,
+    build_tenant_thread_id,
+)
 from marketpilot.tools import SimulatedExecutionSink, compute_payload_sha256
 
 BASE_NOW = datetime(2026, 12, 24, 12, 0, tzinfo=UTC)
@@ -13,11 +20,14 @@ BASE_NOW = datetime(2026, 12, 24, 12, 0, tzinfo=UTC)
 def test_approval_flow_pauses_before_execution_then_resumes_on_valid_approval() -> None:
     sink = SimulatedExecutionSink()
     stub = ApprovalWorkflowStub(sink=sink)
+    marketer = create_demo_tenant_context(role=Role.MARKETER)
+    approver = create_demo_tenant_context(role=Role.APPROVER)
+    thread_id = build_tenant_thread_id(marketer, "approval", "thread_approve_01")
     payload = {"channel": "instagram", "caption": "BrewNest Cold Brew Reset"}
 
     paused = stub.start(
-        thread_id="thread_approve_01",
-        tenant_context=create_demo_tenant_context(role=Role.MARKETER),
+        thread_id=thread_id,
+        tenant_context=marketer,
         action_type="social_post",
         tool_name="sim_publish_social",
         agent_id="social_media",
@@ -33,7 +43,8 @@ def test_approval_flow_pauses_before_execution_then_resumes_on_valid_approval() 
     assert sink.list_records() == ()
 
     resumed = stub.resume(
-        thread_id="thread_approve_01",
+        thread_id=thread_id,
+        tenant_context=approver,
         decision=ApprovalDecisionInput(
             decision="approved",
             decider_role=Role.APPROVER,
@@ -54,12 +65,15 @@ def test_approval_flow_pauses_before_execution_then_resumes_on_valid_approval() 
 def test_approval_flow_rejection_and_tampering_never_execute() -> None:
     sink = SimulatedExecutionSink()
     stub = ApprovalWorkflowStub(sink=sink)
+    marketer = create_demo_tenant_context(role=Role.MARKETER)
+    approver = create_demo_tenant_context(role=Role.APPROVER)
     payload = {"subject": "Summer Coffee Launch"}
 
     # Rejection path
+    reject_thread = build_tenant_thread_id(marketer, "approval", "thread_reject_01")
     paused_reject = stub.start(
-        thread_id="thread_reject_01",
-        tenant_context=create_demo_tenant_context(role=Role.MARKETER),
+        thread_id=reject_thread,
+        tenant_context=marketer,
         action_type="email_send",
         tool_name="sim_send_email",
         agent_id="email_marketing",
@@ -68,7 +82,8 @@ def test_approval_flow_rejection_and_tampering_never_execute() -> None:
     )
     assert paused_reject.approval_request is not None
     rejected = stub.resume(
-        thread_id="thread_reject_01",
+        thread_id=reject_thread,
+        tenant_context=approver,
         decision=ApprovalDecisionInput(
             decision="rejected",
             decider_role=Role.APPROVER,
@@ -82,9 +97,10 @@ def test_approval_flow_rejection_and_tampering_never_execute() -> None:
     assert sink.list_records() == ()
 
     # Unauthorized approver (Marketer lacks approve_actions)
+    unauth_thread = build_tenant_thread_id(marketer, "approval", "thread_unauth_01")
     paused_unauth = stub.start(
-        thread_id="thread_unauth_01",
-        tenant_context=create_demo_tenant_context(role=Role.MARKETER),
+        thread_id=unauth_thread,
+        tenant_context=marketer,
         action_type="email_send",
         tool_name="sim_send_email",
         agent_id="email_marketing",
@@ -92,23 +108,25 @@ def test_approval_flow_rejection_and_tampering_never_execute() -> None:
         expires_at=BASE_NOW + timedelta(hours=24),
     )
     assert paused_unauth.approval_request is not None
-    denied_role = stub.resume(
-        thread_id="thread_unauth_01",
-        decision=ApprovalDecisionInput(
-            decision="approved",
-            decider_role=Role.MARKETER,
-            expected_payload_sha256=paused_unauth.approval_request["payload_sha256"],
-            decided_at=BASE_NOW,
-        ),
-    )
-    assert denied_role.status == "denied"
-    assert denied_role.error_code == "APPROVER_PERMISSION_REQUIRED"
+    with pytest.raises(AuthorizationError) as unauth_exc:
+        stub.resume(
+            thread_id=unauth_thread,
+            tenant_context=marketer,
+            decision=ApprovalDecisionInput(
+                decision="approved",
+                decider_role=Role.MARKETER,
+                expected_payload_sha256=paused_unauth.approval_request["payload_sha256"],
+                decided_at=BASE_NOW,
+            ),
+        )
+    assert unauth_exc.value.code == "APPROVER_PERMISSION_REQUIRED"
     assert sink.list_records() == ()
 
     # Payload hash mismatch
+    hash_thread = build_tenant_thread_id(marketer, "approval", "thread_hash_01")
     paused_hash = stub.start(
-        thread_id="thread_hash_01",
-        tenant_context=create_demo_tenant_context(role=Role.MARKETER),
+        thread_id=hash_thread,
+        tenant_context=marketer,
         action_type="email_send",
         tool_name="sim_send_email",
         agent_id="email_marketing",
@@ -117,7 +135,8 @@ def test_approval_flow_rejection_and_tampering_never_execute() -> None:
     )
     assert paused_hash.approval_request is not None
     denied_hash = stub.resume(
-        thread_id="thread_hash_01",
+        thread_id=hash_thread,
+        tenant_context=approver,
         decision=ApprovalDecisionInput(
             decision="approved",
             decider_role=Role.APPROVER,
@@ -130,9 +149,10 @@ def test_approval_flow_rejection_and_tampering_never_execute() -> None:
     assert sink.list_records() == ()
 
     # Expired approval
+    exp_thread = build_tenant_thread_id(marketer, "approval", "thread_exp_01")
     paused_exp = stub.start(
-        thread_id="thread_exp_01",
-        tenant_context=create_demo_tenant_context(role=Role.MARKETER),
+        thread_id=exp_thread,
+        tenant_context=marketer,
         action_type="email_send",
         tool_name="sim_send_email",
         agent_id="email_marketing",
@@ -141,7 +161,8 @@ def test_approval_flow_rejection_and_tampering_never_execute() -> None:
     )
     assert paused_exp.approval_request is not None
     expired = stub.resume(
-        thread_id="thread_exp_01",
+        thread_id=exp_thread,
+        tenant_context=approver,
         decision=ApprovalDecisionInput(
             decision="approved",
             decider_role=Role.APPROVER,
@@ -157,10 +178,12 @@ def test_approval_flow_rejection_and_tampering_never_execute() -> None:
 def test_approval_flow_blocks_viewer_and_kill_switch_at_start() -> None:
     sink = SimulatedExecutionSink()
     stub = ApprovalWorkflowStub(sink=sink)
+    viewer = create_demo_tenant_context(role=Role.VIEWER)
+    marketer = create_demo_tenant_context(role=Role.MARKETER)
 
     viewer_res = stub.start(
-        thread_id="thread_viewer_01",
-        tenant_context=create_demo_tenant_context(role=Role.VIEWER),
+        thread_id=build_tenant_thread_id(viewer, "approval", "thread_viewer_01"),
+        tenant_context=viewer,
         action_type="social_post",
         tool_name="sim_publish_social",
         agent_id="social_media",
@@ -170,8 +193,8 @@ def test_approval_flow_blocks_viewer_and_kill_switch_at_start() -> None:
     assert viewer_res.error_code == "FORBIDDEN"
 
     kill_res = stub.start(
-        thread_id="thread_kill_01",
-        tenant_context=create_demo_tenant_context(role=Role.MARKETER),
+        thread_id=build_tenant_thread_id(marketer, "approval", "thread_kill_01"),
+        tenant_context=marketer,
         action_type="social_post",
         tool_name="sim_publish_social",
         agent_id="social_media",
