@@ -16,6 +16,7 @@ Safety invariant:
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, TypedDict
 
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
@@ -100,7 +101,7 @@ class ApprovalWorkflowStub:
         self,
         *,
         sink: SimulatedExecutionSink,
-        checkpointer: InMemorySaver | None = None,
+        checkpointer: BaseCheckpointSaver[Any] | None = None,
     ) -> None:
         self._sink = sink
         self._checkpointer = checkpointer if checkpointer is not None else InMemorySaver()

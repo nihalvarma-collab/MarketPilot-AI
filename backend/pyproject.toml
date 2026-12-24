@@ -5,12 +5,17 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "marketpilot"
 version = "0.1.0"
-description = "MarketPilot AI — autonomous multi-agent AI marketing platform (Phase 3 orchestrator)"
+description = "MarketPilot AI — autonomous multi-agent AI marketing platform (Phase 6 offline DB layer)"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "alembic>=1.20,<2",
+    "asyncpg>=0.32,<1",
     "langgraph>=1.3,<2",
+    "langgraph-checkpoint-postgres>=3.3,<4",
+    "psycopg[binary]>=3.3,<4",
     "pydantic>=2.9,<3",
     "pydantic-settings>=2.6,<3",
+    "sqlalchemy[asyncio]>=2.1,<3",
 ]
 
 [project.optional-dependencies]

@@ -5,6 +5,11 @@ from marketpilot.orchestration.approval_flow import (
     ApprovalFlowResult,
     ApprovalWorkflowStub,
 )
+from marketpilot.orchestration.checkpointer import (
+    create_in_memory_checkpointer,
+    open_async_postgres_checkpointer,
+    open_sync_postgres_checkpointer,
+)
 from marketpilot.orchestration.graph import MasterOrchestrator
 from marketpilot.orchestration.planner import (
     TaskNode,
@@ -36,4 +41,7 @@ __all__ = [
     "WorkflowStatus",
     "build_task_plan",
     "classify_intent",
+    "create_in_memory_checkpointer",
+    "open_async_postgres_checkpointer",
+    "open_sync_postgres_checkpointer",
 ]
