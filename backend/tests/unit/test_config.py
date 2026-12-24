@@ -97,3 +97,60 @@ def test_loads_env_example_without_error(monkeypatch: pytest.MonkeyPatch) -> Non
     assert settings.demo_mode is True
     assert settings.llm_provider == "mock"
     assert settings.google_api_key is None
+
+
+def test_phase_7_security_settings_and_cors_validation() -> None:
+    s = Settings(
+        _env_file=None,
+        cors_allowed_origins="http://localhost:3000, https://app.example.com/",
+        expected_db_endpoint=" EP-Sample-123 ",
+    )
+    assert s.cors_allowed_origins == ("http://localhost:3000", "https://app.example.com")
+    assert s.expected_db_endpoint == "ep-sample-123"
+    assert s.jwt_algorithm == "HS256"
+    assert s.cookie_secure is True
+    assert s.access_token_expire_minutes == 15
+
+    with pytest.raises(ValidationError, match="cannot include '\\*'"):
+        Settings(_env_file=None, cors_allowed_origins=("*",))
+
+    with pytest.raises(ValidationError, match="explicit http\\(s\\) origin"):
+        Settings(_env_file=None, cors_allowed_origins=("https://app.example.com/path",))
+
+    with pytest.raises(ValidationError, match="COOKIE_SECURE must be True"):
+        Settings(_env_file=None, cookie_samesite="none", cookie_secure=False)
+
+    with pytest.raises(ValidationError, match="COOKIE_SECURE must be True"):
+        Settings(
+            _env_file=None,
+            app_env="staging",
+            database_url="postgresql+asyncpg://u:p@localhost/db",
+            secret_key="x" * 40,
+            cookie_secure=False,
+        )
+
+    with pytest.raises(ValidationError, match="CHECKPOINT_POOL_MAX_SIZE"):
+        Settings(_env_file=None, checkpoint_pool_min_size=10, checkpoint_pool_max_size=2)
+
+
+def test_require_jwt_secret_enforces_high_entropy_and_masks_repr() -> None:
+    missing = Settings(_env_file=None, secret_key=None)
+    with pytest.raises(ValueError, match="SECRET_KEY is required"):
+        missing.require_jwt_secret()
+
+    too_short = Settings(_env_file=None, secret_key="short-secret")
+    with pytest.raises(ValueError, match="at least 32 bytes"):
+        too_short.require_jwt_secret()
+
+    low_entropy = Settings(_env_file=None, secret_key="a" * 48)
+    with pytest.raises(ValueError, match="insufficient character diversity"):
+        low_entropy.require_jwt_secret()
+
+    placeholder = Settings(_env_file=None, secret_key="changeme-this-is-a-long-placeholder-key")
+    with pytest.raises(ValueError, match="placeholder"):
+        placeholder.require_jwt_secret()
+
+    strong_val = "r9K!mP2xQ7vL4nB8zW5cT1yH6jF3dG0sA"
+    strong = Settings(_env_file=None, secret_key=strong_val)
+    assert strong.require_jwt_secret() == strong_val
+    assert strong_val not in repr(strong)

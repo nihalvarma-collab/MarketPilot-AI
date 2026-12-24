@@ -2,7 +2,9 @@
 
 from marketpilot.core.errors import (
     ApprovalPayloadMismatchError,
+    AuthenticationError,
     BudgetLimitExceededError,
+    ConflictError,
     ErrorCategory,
     KillSwitchActiveError,
     LLMInvalidResponseError,
@@ -39,3 +41,16 @@ def test_retry_categories() -> None:
     assert KillSwitchActiveError("paused").retryable is False
     assert BudgetLimitExceededError("cap").retryable is False
     assert MarketPilotError("generic").http_status == 500
+
+
+def test_auth_and_conflict_error_status_codes() -> None:
+    auth_err = AuthenticationError("Invalid credentials.")
+    assert auth_err.http_status == 401
+    assert auth_err.code == "UNAUTHENTICATED"
+    assert auth_err.retryable is False
+    assert auth_err.to_envelope(correlation_id="c1")["error"]["code"] == "UNAUTHENTICATED"
+
+    conflict_err = ConflictError("Email already registered.")
+    assert conflict_err.http_status == 409
+    assert conflict_err.code == "CONFLICT"
+    assert conflict_err.retryable is False

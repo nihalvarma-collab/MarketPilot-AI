@@ -1,4 +1,4 @@
-"""All 14 MarketPilot AI domain ORM models."""
+"""All 15 MarketPilot AI domain ORM models."""
 
 from marketpilot.db.models.assets_governance import (
     AnalyticsSnapshot,
@@ -7,6 +7,7 @@ from marketpilot.db.models.assets_governance import (
     ContentAsset,
     Integration,
 )
+from marketpilot.db.models.auth import RefreshToken
 from marketpilot.db.models.campaigns import (
     AgentOutput,
     AgentRun,
@@ -33,6 +34,7 @@ __all__ = [
     "Integration",
     "Organization",
     "OrganizationMembership",
+    "RefreshToken",
     "User",
     "WorkflowRun",
     "Workspace",

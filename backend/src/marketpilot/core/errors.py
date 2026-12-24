@@ -62,10 +62,29 @@ class ValidationFailureError(MarketPilotError):
     retryable = True
 
 
+class AuthenticationError(MarketPilotError):
+    code = "UNAUTHENTICATED"
+    http_status = 401
+    category = ErrorCategory.POLICY
+
+
 class AuthorizationError(MarketPilotError):
     code = "FORBIDDEN"
     http_status = 403
     category = ErrorCategory.POLICY
+
+
+class ConflictError(MarketPilotError):
+    code = "CONFLICT"
+    http_status = 409
+    category = ErrorCategory.POLICY
+
+
+class RateLimitError(MarketPilotError):
+    code = "RATE_LIMITED"
+    http_status = 429
+    category = ErrorCategory.TRANSIENT
+    retryable = True
 
 
 class NotFoundError(MarketPilotError):

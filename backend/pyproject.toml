@@ -9,17 +9,24 @@ description = "MarketPilot AI — autonomous multi-agent AI marketing platform (
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20,<2",
+    "argon2-cffi>=23.1,<26",
     "asyncpg>=0.32,<1",
+    "email-validator>=2.2,<3",
+    "fastapi>=0.115,<1",
     "langgraph>=1.3,<2",
     "langgraph-checkpoint-postgres>=3.3,<4",
     "psycopg[binary]>=3.3,<4",
+    "psycopg-pool>=3.3,<4",
     "pydantic>=2.9,<3",
     "pydantic-settings>=2.6,<3",
+    "pyjwt>=2.9,<3",
     "sqlalchemy[asyncio]>=2.1,<3",
+    "uvicorn[standard]>=0.32,<1",
 ]
 
 [project.optional-dependencies]
 dev = [
+    "httpx>=0.27,<1",
     "pytest>=8.3,<9",
     "pytest-asyncio>=0.24,<1",
     "ruff>=0.7",

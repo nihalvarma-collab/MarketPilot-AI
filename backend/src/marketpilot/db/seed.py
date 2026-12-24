@@ -205,7 +205,7 @@ async def _run_cli(*, dry_run: bool) -> SeedResult:
         return await seed_brewnest_demo(None, dry_run=True)
 
     settings = get_settings()
-    engine = create_async_engine_from_settings(settings)
+    engine = create_async_engine_from_settings(settings, use_null_pool=True)
     factory = create_session_factory(engine)
     try:
         async with session_scope(factory) as session:

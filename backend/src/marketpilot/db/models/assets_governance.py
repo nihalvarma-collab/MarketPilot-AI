@@ -114,10 +114,19 @@ class Approval(UUIDPrimaryKeyMixin, TenantScopedMixin, CreatedAtMixin, Base):
         CheckConstraint("char_length(payload_sha256) = 64", name="sha256_payload_hash"),
         Index("ix_approvals_workspace_status", "workspace_id", "status"),
         Index("ix_approvals_workflow_status", "workflow_run_id", "status"),
+        Index(
+            "uq_approvals_ws_idempotency_key",
+            "workspace_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+        ),
     )
 
     workflow_run_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
     content_asset_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    checkpoint_thread_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     action_type: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(
         String(32), nullable=False, default="pending", server_default="pending"

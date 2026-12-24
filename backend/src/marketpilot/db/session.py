@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import NullPool
 
 from marketpilot.core.config import Settings
+from marketpilot.core.db_guard import resolve_guarded_database_url
 from marketpilot.core.errors import ConfigurationError
 
 _ASYNCPG_REMOVED_PARAMS = frozenset({"sslmode", "channel_binding", "target_session_attrs"})
@@ -144,9 +145,12 @@ def create_async_engine_from_settings(
     echo: bool = False,
     pool_pre_ping: bool = True,
     use_null_pool: bool = False,
+    pool_size: int | None = None,
+    max_overflow: int | None = None,
+    pool_recycle: int | None = None,
 ) -> AsyncEngine:
-    """Build an async SQLAlchemy 2.0 engine without initiating a live connection."""
-    raw_url = get_required_database_url(settings)
+    """Build a guarded async SQLAlchemy 2.0 engine without initiating a live connection."""
+    raw_url = resolve_guarded_database_url(settings, target="default")
     url, connect_args = normalize_asyncpg_url(raw_url)
 
     engine_kwargs: dict[str, Any] = {
@@ -157,6 +161,15 @@ def create_async_engine_from_settings(
         engine_kwargs["poolclass"] = NullPool
     else:
         engine_kwargs["pool_pre_ping"] = pool_pre_ping
+        engine_kwargs["pool_size"] = (
+            pool_size if pool_size is not None else settings.db_pool_size
+        )
+        engine_kwargs["max_overflow"] = (
+            max_overflow if max_overflow is not None else settings.db_max_overflow
+        )
+        engine_kwargs["pool_recycle"] = (
+            pool_recycle if pool_recycle is not None else settings.db_pool_recycle_seconds
+        )
 
     return create_async_engine(url, **engine_kwargs)
 

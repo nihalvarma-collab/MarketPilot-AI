@@ -1,7 +1,13 @@
 """Core infrastructure: configuration, logging, errors, and tenant context."""
 
 from marketpilot.core.config import Settings, get_settings
-from marketpilot.core.errors import ErrorCategory, MarketPilotError
+from marketpilot.core.errors import (
+    AuthenticationError,
+    ConflictError,
+    ErrorCategory,
+    MarketPilotError,
+    RateLimitError,
+)
 from marketpilot.core.logging import (
     configure_logging,
     get_correlation_id,
@@ -13,9 +19,12 @@ from marketpilot.core.logging import (
 from marketpilot.core.tenant import Permission, Role, TenantContext, WorkspaceMode
 
 __all__ = [
+    "AuthenticationError",
+    "ConflictError",
     "ErrorCategory",
     "MarketPilotError",
     "Permission",
+    "RateLimitError",
     "Role",
     "Settings",
     "TenantContext",

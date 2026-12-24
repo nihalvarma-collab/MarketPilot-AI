@@ -29,6 +29,11 @@ _SENSITIVE_KEY_PARTS: tuple[str, ...] = (
 _TEXT_REDACTION_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     # Bearer tokens
     (re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9\-._~+/]+=*"), r"\1 " + REDACTED),
+    # Compact JWTs (header.payload.signature) even without Bearer prefix
+    (
+        re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"),
+        REDACTED,
+    ),
     # Google API keys
     (re.compile(r"\bAIza[0-9A-Za-z\-_]{16,}\b"), REDACTED),
     # PostgreSQL / generic URI passwords (e.g. postgresql+asyncpg://user:pass@host)
@@ -36,8 +41,9 @@ _TEXT_REDACTION_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     # Inline key=value or key: value secrets
     (
         re.compile(
-            r"(?i)\b(api_key|google_api_key|secret_key|secret|client_secret|password|"
-            r"access_token|refresh_token|token)\s*([=:])\s*(['\"]?)[^\s,'\";&}]+\3"
+            r"(?i)\b(api_key|google_api_key|secret_key|jwt_secret|secret|client_secret|password|"
+            r"access_token|refresh_token|test_database_url|database_url|token)"
+            r"\s*([=:])\s*(['\"]?)[^\s,'\";&}]+\3"
         ),
         r"\1\2" + REDACTED,
     ),

@@ -5,11 +5,28 @@ from uuid import UUID
 
 from sqlalchemy import select
 
-from marketpilot.core.errors import NotFoundError
+from marketpilot.core.errors import (
+    AuthorizationError,
+    NotFoundError,
+    ValidationFailureError,
+)
 from marketpilot.core.tenant import Permission
 from marketpilot.db.models.assets_governance import ContentAsset
 from marketpilot.db.repositories.base import TenantScopedRepository
 from marketpilot.tools.policy import compute_payload_sha256
+
+_ALLOWED_ASSET_TRANSITIONS: dict[str, frozenset[str]] = {
+    "draft": frozenset({"draft", "pending_approval", "archived"}),
+    "pending_approval": frozenset({"pending_approval", "approved", "rejected", "archived"}),
+    "approved": frozenset({"approved", "simulated_published", "published", "archived"}),
+    "rejected": frozenset({"rejected", "archived"}),
+    "simulated_published": frozenset({"simulated_published", "archived"}),
+    "published": frozenset({"published", "archived"}),
+    "archived": frozenset({"archived"}),
+}
+_APPROVER_ONLY_ASSET_STATUSES: frozenset[str] = frozenset(
+    {"approved", "rejected", "simulated_published", "published"}
+)
 
 
 class ContentAssetRepository(TenantScopedRepository):
@@ -99,3 +116,40 @@ class ContentAssetRepository(TenantScopedRepository):
         )
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
+
+    async def transition_status(
+        self,
+        asset_id: UUID,
+        *,
+        new_status: str,
+    ) -> ContentAsset:
+        """Advance a content asset along valid governance states inside one workspace."""
+        if new_status in _APPROVER_ONLY_ASSET_STATUSES:
+            self.tenant.require_permission(Permission.APPROVE_ACTIONS)
+        else:
+            self.tenant.require_permission(Permission.EDIT_ASSETS)
+
+        if self.tenant.is_demo and new_status == "published":
+            raise AuthorizationError(
+                "Real publish status is forbidden in Demo Mode; use 'simulated_published'.",
+                code="REAL_PUBLISH_FORBIDDEN_IN_DEMO",
+            )
+
+        asset = await self.get_by_id(asset_id)
+        if asset is None:
+            raise NotFoundError(
+                f"ContentAsset '{asset_id}' not found in workspace.",
+                code="CONTENT_ASSET_NOT_FOUND",
+            )
+
+        allowed = _ALLOWED_ASSET_TRANSITIONS.get(asset.status, frozenset())
+        if new_status not in allowed:
+            raise ValidationFailureError(
+                f"Cannot transition content asset from '{asset.status}' to '{new_status}'.",
+                code="INVALID_ASSET_TRANSITION",
+                retryable=False,
+            )
+
+        asset.status = new_status
+        await self._session.flush()
+        return asset

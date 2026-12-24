@@ -1,4 +1,4 @@
-"""Offline metadata tests verifying all 14 SQLAlchemy 2.0 ORM models."""
+"""Offline metadata tests verifying all 15 SQLAlchemy 2.0 ORM models."""
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKeyConstraint, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
@@ -22,6 +22,7 @@ EXPECTED_TABLES = {
     "analytics_snapshots",
     "integrations",
     "audit_logs",
+    "refresh_tokens",
 }
 
 TENANT_OWNED_TABLES = {
@@ -38,7 +39,7 @@ TENANT_OWNED_TABLES = {
 }
 
 
-def test_all_14_tables_registered_and_no_checkpoint_tables() -> None:
+def test_all_15_tables_registered_and_no_checkpoint_tables() -> None:
     actual = set(Base.metadata.tables.keys())
     assert actual == EXPECTED_TABLES
     assert actual.isdisjoint(LANGGRAPH_CHECKPOINT_TABLES)
@@ -111,6 +112,7 @@ def test_unique_and_check_constraints_exist() -> None:
     assert ("organization_id", "user_id") in unique_cols("organization_memberships")
     assert ("workspace_id",) in unique_cols("business_profiles")
     assert ("workspace_id", "idempotency_key") in unique_cols("workflow_runs")
+    assert ("token_hash",) in unique_cols("refresh_tokens")
     assert ("workspace_id", "provider") in unique_cols("integrations")
     assert ("workspace_id", "metric_date", "channel", "content_asset_id") in unique_cols(
         "analytics_snapshots"
@@ -121,10 +123,31 @@ def test_unique_and_check_constraints_exist() -> None:
     }
     assert "uq_analytics_snapshots_campaign_level_null_asset" in partial_idx_names
 
+    wf_idx_names = {idx.name for idx in Base.metadata.tables["workflow_runs"].indexes}
+    assert "uq_workflow_runs_ws_checkpoint_thread_id" in wf_idx_names
+    assert "checkpoint_thread_id" in Base.metadata.tables["workflow_runs"].c
+    assert "error_code" in Base.metadata.tables["workflow_runs"].c
+    assert "error_message" in Base.metadata.tables["workflow_runs"].c
+
+    appr_idx_names = {idx.name for idx in Base.metadata.tables["approvals"].indexes}
+    assert "uq_approvals_ws_idempotency_key" in appr_idx_names
+    assert "checkpoint_thread_id" in Base.metadata.tables["approvals"].c
+    assert "idempotency_key" in Base.metadata.tables["approvals"].c
+
+    rt_table = Base.metadata.tables["refresh_tokens"]
+    rt_fks = {
+        (fk.column_keys[0], fk.elements[0].target_fullname, fk.ondelete)
+        for fk in rt_table.constraints
+        if isinstance(fk, ForeignKeyConstraint)
+    }
+    assert ("user_id", "users.id", "CASCADE") in rt_fks
+    assert ("replaced_by_id", "refresh_tokens.id", "SET NULL") in rt_fks
+    assert "updated_at" not in rt_table.c
+
     check_count = sum(
         1
         for table in Base.metadata.tables.values()
         for con in table.constraints
         if isinstance(con, CheckConstraint)
     )
-    assert check_count >= 15
+    assert check_count >= 16

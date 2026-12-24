@@ -14,9 +14,10 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from marketpilot.core.config import get_settings
-from marketpilot.db import models as _models  # noqa: F401 — registers all 14 tables
+from marketpilot.core.db_guard import resolve_guarded_database_url
+from marketpilot.db import models as _models  # noqa: F401 — registers all 15 tables
 from marketpilot.db.base import LANGGRAPH_CHECKPOINT_TABLES, Base
-from marketpilot.db.session import get_required_database_url, normalize_asyncpg_url
+from marketpilot.db.session import normalize_asyncpg_url
 
 config = context.config
 if config.config_file_name is not None:
@@ -65,9 +66,13 @@ def do_run_migrations(connection: Connection) -> None:
 
 
 async def run_async_migrations() -> None:
-    """Run online migrations using a direct/non-pooled NullPool async connection."""
+    """Run online migrations using a guarded direct/non-pooled NullPool async connection."""
     settings = get_settings()
-    raw_url = get_required_database_url(settings)
+    raw_url = resolve_guarded_database_url(
+        settings,
+        target="default",
+        require_direct=True,
+    )
     url, connect_args = normalize_asyncpg_url(raw_url)
 
     connectable = create_async_engine(

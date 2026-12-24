@@ -21,16 +21,18 @@ from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, ConfigDict
 
 from marketpilot.core.config import Settings
+from marketpilot.core.db_guard import resolve_guarded_database_url
 from marketpilot.core.errors import (
     AuthorizationError,
     ConfigurationError,
     ValidationFailureError,
 )
 from marketpilot.core.tenant import TenantContext
-from marketpilot.db.session import get_required_database_url, normalize_psycopg_url
+from marketpilot.db.session import normalize_psycopg_url
 
 _THREAD_KIND_RE = re.compile(r"[a-z][a-z0-9_]{1,31}")
 _THREAD_ENTITY_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -318,7 +320,7 @@ async def open_async_postgres_checkpointer(
             migrate LangGraph's own checkpoint tables (separate from Alembic
             domain migrations per ADR-6). Defaults to ``False``.
     """
-    raw_url = get_required_database_url(settings)
+    raw_url = resolve_guarded_database_url(settings, target="default")
     conn_string = normalize_psycopg_url(raw_url)
     _ensure_async_psycopg_loop_compatible()
     serde = build_checkpoint_serde()
@@ -326,6 +328,43 @@ async def open_async_postgres_checkpointer(
         if run_setup:
             await saver.setup()
         yield saver
+
+
+@asynccontextmanager
+async def open_async_postgres_checkpointer_pool(
+    settings: Settings,
+    *,
+    run_setup: bool = False,
+) -> AsyncIterator[AsyncPostgresSaver]:
+    """Open a pooled ``AsyncPostgresSaver`` backed by ``psycopg_pool.AsyncConnectionPool``.
+
+    Designed for FastAPI lifespan sharing across concurrent requests. Keeps
+    ``run_setup=False`` by default so API startup never executes DDL.
+    """
+    raw_url = resolve_guarded_database_url(settings, target="default")
+    conn_string = normalize_psycopg_url(raw_url)
+    _ensure_async_psycopg_loop_compatible()
+    serde = build_checkpoint_serde()
+    pool = AsyncConnectionPool(
+        conninfo=conn_string,
+        min_size=settings.checkpoint_pool_min_size,
+        max_size=settings.checkpoint_pool_max_size,
+        open=False,
+        check=AsyncConnectionPool.check_connection,
+        kwargs={
+            "autocommit": True,
+            "prepare_threshold": 0,
+            "row_factory": dict_row,
+        },
+    )
+    await pool.open(wait=True)
+    try:
+        saver = AsyncPostgresSaver(pool, serde=serde)
+        if run_setup:
+            await saver.setup()
+        yield saver
+    finally:
+        await pool.close()
 
 
 @contextmanager
@@ -340,7 +379,7 @@ def open_sync_postgres_checkpointer(
     ``PostgresSaver.from_conn_string`` does not accept ``serde`` in
     ``langgraph-checkpoint-postgres==3.3.0``.
     """
-    raw_url = get_required_database_url(settings)
+    raw_url = resolve_guarded_database_url(settings, target="default")
     conn_string = normalize_psycopg_url(raw_url)
     serde = build_checkpoint_serde()
     conn = psycopg.Connection.connect(

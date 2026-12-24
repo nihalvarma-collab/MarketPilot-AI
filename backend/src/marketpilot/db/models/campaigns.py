@@ -19,6 +19,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     desc,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
@@ -98,6 +99,13 @@ class WorkflowRun(UUIDPrimaryKeyMixin, TenantScopedMixin, CreatedAtMixin, Base):
         CheckConstraint("total_cost_usd >= 0", name="non_negative_cost"),
         Index("ix_workflow_runs_workspace_status", "workspace_id", "status"),
         Index("ix_workflow_runs_workspace_created_at", "workspace_id", desc("created_at")),
+        Index(
+            "uq_workflow_runs_ws_checkpoint_thread_id",
+            "workspace_id",
+            "checkpoint_thread_id",
+            unique=True,
+            postgresql_where=text("checkpoint_thread_id IS NOT NULL"),
+        ),
     )
 
     campaign_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
@@ -117,6 +125,9 @@ class WorkflowRun(UUIDPrimaryKeyMixin, TenantScopedMixin, CreatedAtMixin, Base):
     )
     correlation_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    checkpoint_thread_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

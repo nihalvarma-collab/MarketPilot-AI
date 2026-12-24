@@ -75,3 +75,31 @@ def test_configure_logging_is_idempotent() -> None:
     json_handlers = [h for h in root.handlers if getattr(h, "_marketpilot_json", False)]
     assert len(json_handlers) == 1
     assert root.level == logging.DEBUG
+
+
+def test_redact_sensitive_text_masks_jwt_and_secret_keys() -> None:
+    fake_jwt = (
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+        ".eyJzdWIiOiIxMjM0NTY3ODkwIiwidHlwIjoiYWNjZXNzIn0"
+        ".SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+    )
+    text = (
+        f"jwt={fake_jwt} jwt_secret=UltraSecretSigningKey123456789 "
+        "test_database_url=postgresql://u:pw@host/db"
+    )
+    sanitized = redact_sensitive_text(text)
+    assert fake_jwt not in sanitized
+    assert "UltraSecretSigningKey123456789" not in sanitized
+    assert "pw@host" not in sanitized
+    assert REDACTED in sanitized
+
+    data = redact_sensitive_data(
+        {
+            "jwt_secret": "do-not-leak",
+            "jwt_issuer": "marketpilot-api",
+            "set-cookie": "refresh=abc",
+        }
+    )
+    assert data["jwt_secret"] == REDACTED
+    assert data["set-cookie"] == REDACTED
+    assert data["jwt_issuer"] == "marketpilot-api"
