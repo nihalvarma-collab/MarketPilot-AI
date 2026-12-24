@@ -2,7 +2,7 @@
 
 An autonomous multi-agent AI marketing platform for businesses.
 
-> **Status: Phase 2 — Foundation & Configuration** — Core backend configuration, structured logging with secret redaction, error envelopes, RBAC tenant primitives, and the offline `MockLLMProvider` abstraction are implemented and tested. No AI agents, LangGraph orchestrator workflows, FastAPI routes, database models, or frontend UI exist yet; all items marked *Planned* remain unimplemented.
+> **Status: Phase 3 — Master AI Orchestrator & Initial 3 Agents** — A working LangGraph `MasterOrchestrator` coordinates **Market Research**, **Campaign Strategy**, and **Content & Copywriting** offline in **Mock / Demo Mode** (fictional BrewNest Coffee data). Remaining 7 agents, database persistence, FastAPI endpoints, Next.js frontend, and Gemini API integration are **planned** and not yet implemented.
 
 ---
 
@@ -12,30 +12,33 @@ An autonomous multi-agent AI marketing platform for businesses.
 
 ---
 
-## Master AI Orchestrator *(Planned)*
+## Master AI Orchestrator *(Phase 3 Implemented — Mock / Demo Mode)*
 
-A central **Master AI Orchestrator** (planned to be built with LangGraph) will coordinate the specialized agents from a shared campaign brief:
+A central **Master AI Orchestrator** built with **LangGraph** (`backend/src/marketpilot/orchestration/`) currently coordinates the initial 3-agent workflow offline:
 
-- Decompose business goals into structured multi-step marketing tasks.
-- Route work between agents in sequence or parallel with shared context.
-- Enforce review gates (such as Brand Safety & Compliance checks) before finalizing outputs.
-- Track state across campaign stages and produce a cohesive campaign package.
+`intake -> market_research -> campaign_strategy -> [content_copywriting] -> finalize_success / finalize_failure`
 
-*Not yet implemented.*
+What it does today:
+- Uses a typed shared `WorkflowState` passing validated Pydantic outputs (`MarketResearchReport` → `CampaignStrategyBrief` → `ContentPackage`) and provenance `artifact_id` links between agents.
+- Enforces conditional routing (skips copywriting when `include_copywriting=False`, retries transient failures up to `max_retries_per_agent`, halts immediately on non-retryable errors, permission failures, or kill switch).
+- Prevents infinite loops with bounded retries, `max_agent_steps`, and LangGraph `recursion_limit`.
+- Keeps Demo Mode strictly isolated (`is_simulated=True` enforced; Real Business Mode is blocked until Phase 11) with zero external publishing, emails, ads, or API keys.
+
+*Full 10-agent coordination, LangGraph Postgres checkpointing, and human-approval interrupt queues remain planned for later phases.*
 
 ---
 
-## Planned Specialized AI Agents *(All Planned — None Implemented Yet)*
+## Specialized AI Agents (3 Initial Implemented, 7 Planned)
 
 MarketPilot AI plans to include **10 specialized AI agents**:
 
-| # | Agent | Planned Responsibility | Status |
+| # | Agent | Responsibility | Status |
 | --- | --- | --- | --- |
-| 1 | **Market Research** | Analyze market trends, industry context, and competitor positioning. | Planned |
+| 1 | **Market Research** | Analyze trends, competitors, and opportunities (`data_origin="simulated_demo"` enforced in Mock Mode). | **Implemented (Mock/Demo)** |
 | 2 | **Audience & Persona** | Define target segments, buyer personas, pain points, and messaging angles. | Planned |
-| 3 | **Campaign Strategy** | Translate business goals into channel plans, timelines, and campaign objectives. | Planned |
+| 3 | **Campaign Strategy** | Build campaign brief, channel plan (deterministic 100% share & budget check), timeline, and KPIs. | **Implemented (Mock/Demo)** |
 | 4 | **SEO & Keyword** | Research target keywords, search intent, and on-page optimization opportunities. | Planned |
-| 5 | **Content & Copywriting** | Draft long-form content, landing page copy, ads, and core campaign messaging. | Planned |
+| 5 | **Content & Copywriting** | Draft copy assets aligned with brand voice, screen prohibited claims, flag `requires_approval=True`. | **Implemented (Mock/Demo)** |
 | 6 | **Social Media** | Adapt campaign themes into platform-specific posts, calendars, and hooks. | Planned |
 | 7 | **Email Marketing** | Plan and draft email sequences, subject lines, newsletters, and CTAs. | Planned |
 | 8 | **Creative Direction** | Propose visual concepts, brand-aligned creative briefs, and asset directions. | Planned |
@@ -46,8 +49,8 @@ MarketPilot AI plans to include **10 specialized AI agents**:
 
 ## Operating Modes *(Planned)*
 
-### Demo Mode — BrewNest Coffee *(Planned)*
-- Will use a fictional sample brand, **BrewNest Coffee**, so users can explore the end-to-end marketing workflow without connecting real business data or live external accounts.
+### Demo Mode — BrewNest Coffee *(Active in Mock Mode)*
+- Uses a fictional sample brand, **BrewNest Coffee**, so users can explore the 3-agent marketing workflow offline without connecting real business data or live external accounts.
 - Default template setting in `.env.example`: `DEMO_MODE=true`.
 
 ### Real Business Mode *(Planned)*
@@ -57,10 +60,8 @@ MarketPilot AI plans to include **10 specialized AI agents**:
 
 ## LLM Integration Strategy *(Planned)*
 
-- **Initial Mock Mode *(Planned)*:** Development will begin with a deterministic mock provider (`LLM_PROVIDER=mock` in `.env.example`) so orchestration logic, APIs, and UI flows can be built and tested without live API keys or model costs.
-- **Google Gemini Integration *(Planned Later)*:** Live LLM generation via Google Gemini (`GOOGLE_API_KEY` placeholder in `.env.example`) is planned for a later phase.
-
-*No mock or live LLM provider code is implemented yet.*
+- **Initial Mock Mode *(Implemented)*:** Runs locally with a deterministic offline mock provider (`LLM_PROVIDER=mock` in `.env.example`) so orchestration logic and tests work without live API keys or model costs.
+- **Google Gemini Integration *(Planned Later)*:** Live LLM generation via Google Gemini (`GOOGLE_API_KEY` placeholder in `.env.example`) is planned for a later phase (`LLM_PROVIDER=gemini` currently fails cleanly with `ConfigurationError`).
 
 ---
 
@@ -69,7 +70,7 @@ MarketPilot AI plans to include **10 specialized AI agents**:
 | Layer | Planned Technology | Status |
 | --- | --- | --- |
 | Language & Runtime | **Python 3.12** | Environment ready (`.venv` created) |
-| Agent Orchestration | **LangGraph** | Planned (not installed) |
+| Agent Orchestration | **LangGraph** | Installed (`langgraph>=1.3,<2`) — Phase 3 initial workflow active |
 | Backend API | **FastAPI** | Planned (not installed) |
 | Database | **PostgreSQL (Neon Cloud)** | Planned (not configured) |
 | Frontend | **Next.js** | Planned (not scaffolded) |
@@ -77,28 +78,52 @@ MarketPilot AI plans to include **10 specialized AI agents**:
 
 ---
 
+## Running Locally (Mock / Demo Mode)
+
+No `.env` file, API keys, database, or Docker installation are required.
+
+```powershell
+# Run the BrewNest Coffee 3-agent demo workflow (summary output)
+.\.venv\Scripts\python.exe -m marketpilot.cli
+
+# Print full structured JSON output
+.\.venv\Scripts\python.exe -m marketpilot.cli --format json
+
+# Exercise conditional routing (stop after Campaign Strategy)
+.\.venv\Scripts\python.exe -m marketpilot.cli --strategy-only
+```
+
+## Running Tests & Lint Checks
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -c backend/pyproject.toml backend/tests -v
+.\.venv\Scripts\python.exe -m ruff check --config backend/pyproject.toml backend/src backend/tests
+```
+
+---
+
 ## Current Development Status
 
-**Stage:** Phase 2 — Foundation & Configuration
+**Stage:** Phase 3 — Master AI Orchestrator & Initial 3 Agents
 
 What exists right now:
-- Local Python 3.12.10 virtual environment (`.venv/`) with editable `marketpilot` backend package (`pydantic`, `pydantic-settings`, `pytest`, `pytest-asyncio`, `ruff`)
+- Local Python 3.12.10 virtual environment (`.venv/`) with editable `marketpilot` backend package (`langgraph`, `pydantic`, `pydantic-settings`, `pytest`, `pytest-asyncio`, `ruff`)
 - Local Git repository (`main` branch) with `.gitignore` and `.env.example`
 - Approved Phase 1 architecture decisions (`docs/adr/0001-phase-1-architecture-decisions.md`)
-- Backend foundation (`backend/src/marketpilot/`):
-  - `core/config.py`: Pydantic `Settings` (Mock Mode requires no API keys)
-  - `core/logging.py`: structured JSON logging, correlation IDs, and secret redaction
-  - `core/errors.py`: domain exception hierarchy and standard API error envelope
-  - `core/tenant.py`: `TenantContext`, `WorkspaceMode`, `Role`, and RBAC permissions
-  - `llm/`: provider-agnostic `LLMProvider` protocol, prompt delimiter helper, `MockLLMProvider` (with deterministic failure injection), and factory
-- Unit test suite (`backend/tests/unit/`) passing under `pytest`
+- Backend foundation (`backend/src/marketpilot/core/` and `llm/`):
+  - Pydantic `Settings` (Mock Mode requires no API keys)
+  - Structured JSON logging, correlation IDs, and secret redaction
+  - Domain exception hierarchy, API error envelopes, and RBAC `TenantContext`
+  - Provider-agnostic `LLMProvider` protocol, prompt delimiter helper, and deterministic `MockLLMProvider`
+- Phase 3 orchestration (`backend/src/marketpilot/agents/`, `demo/`, `orchestration/`, `cli.py`):
+  - Initial 3 agents: **Market Research**, **Campaign Strategy**, **Content & Copywriting**
+  - Fictional **BrewNest Coffee** Demo Mode fixtures (`is_simulated=True`, zero external actions)
+  - LangGraph `MasterOrchestrator` with shared `WorkflowState`, conditional routing, bounded retries, step limits, kill-switch/RBAC guards, and deterministic Mock Mode runs
+- Unit & integration test suite (`backend/tests/`) passing under `pytest`
 
 Not yet started:
-- Master AI Orchestrator (LangGraph) — Phase 3
-- First 3 AI agents (Market Research, Campaign Strategy, Content & Copywriting) — Phase 4
-- BrewNest Coffee Demo Mode fixtures & simulated sink — Phase 5
-- PostgreSQL (Neon Cloud) schema & migrations — Phase 6
-- FastAPI REST API — Phase 7
-- Remaining 7 AI agents — Phase 8
-- Next.js frontend dashboard — Phase 9
-- Security hardening & Real Business Mode / Gemini integration — Phases 10–11
+- PostgreSQL (Neon Cloud) schema & migrations
+- FastAPI REST API
+- Remaining 7 AI agents
+- Next.js frontend dashboard
+- Security hardening, persistent approval queues, & Real Business Mode / Gemini integration
