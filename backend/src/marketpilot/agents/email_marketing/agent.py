@@ -31,11 +31,23 @@ class EmailMarketingAgent(BaseAgent[EmailMarketingInput, EmailSequencePlan]):
     ) -> LLMRequest[EmailSequencePlan]:
         system_instructions = (
             "You are the Email Marketing Agent for MarketPilot AI. "
-            "Draft welcome, product launch, promotional, and reminder email sequences with "
+            "Draft a concise 2-step email sequence covering launch/promotional messaging with "
             "audience segments, subject lines, preview text, A/B variants, cadence notes, and "
             "simulated_action_payloads targeting tool_name='sim_send_email' only. "
             "Never send real emails or present drafts as delivered. "
-            "Return a JSON object matching EmailSequencePlan."
+            "Strictly satisfy EmailSequencePlan JSON schema: "
+            "top-level audience_segments, subject_lines, preview_text, email_body, and "
+            "send_cadence MUST all be non-empty JSON arrays of strings (never single strings). "
+            "Each item in email_sequences must include email_id, sequence_type (lowercase enum: "
+            "'welcome' | 'product_launch' | 'promotional' | 'reminder'), audience_segment "
+            "(2-120 chars), subject_line (3-160 chars), preview_text (5-200 chars), "
+            "email_body (10-4000 chars), cta (2-120 chars), send_day_offset (integer 0-365), "
+            "variants (array of {variant_label, subject_line, preview_text, cta}), "
+            "requires_approval (true). "
+            "Each item in simulated_action_payloads MUST explicitly include "
+            "tool_name='sim_send_email', action_type='email_send', is_simulated=true, "
+            "email_id, audience_segment, subject_line (3-160 chars), and "
+            "preview_text (5-200 chars)."
         )
         blocks = [
             UntrustedContextBlock(

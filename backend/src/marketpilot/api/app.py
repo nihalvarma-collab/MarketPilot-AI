@@ -19,6 +19,7 @@ from marketpilot.api.routers import (
     auth,
     campaigns,
     health,
+    llm,
     organizations,
     profiles,
     workflows,
@@ -31,7 +32,7 @@ from marketpilot.core.errors import ConfigurationError
 from marketpilot.core.logging import configure_logging
 from marketpilot.db.session import create_async_engine_from_settings, create_session_factory
 from marketpilot.demo import create_brewnest_mock_fixtures, create_brewnest_seo_mock_fixtures
-from marketpilot.llm import LLMProvider, create_llm_provider
+from marketpilot.llm import LLMProvider, LLMProviderManager
 from marketpilot.llm.mock_provider import FixtureKey, FixtureValue
 from marketpilot.orchestration import open_async_postgres_checkpointer_pool
 from marketpilot.tools.simulated_sink import SimulatedExecutionSink
@@ -75,14 +76,13 @@ def create_app(
         app.state.simulated_sink = (
             sink_override if sink_override is not None else SimulatedExecutionSink()
         )
-        app.state.llm_provider = (
-            llm_provider_override
-            if llm_provider_override is not None
-            else create_llm_provider(
-                resolved_settings,
-                mock_fixtures=_merge_default_mock_fixtures(),
-            )
+        manager = LLMProviderManager(
+            resolved_settings,
+            mock_fixtures=_merge_default_mock_fixtures(),
+            initial_provider_override=llm_provider_override,
         )
+        app.state.llm_provider_manager = manager
+        app.state.llm_provider = manager.get_active_provider()
         app.state.engine = None
         app.state.session_factory = session_factory_override
         app.state.checkpointer = checkpointer_override
@@ -128,6 +128,7 @@ def create_app(
 
     app.include_router(health.router)
     app.include_router(auth.router)
+    app.include_router(llm.router)
     app.include_router(agents.router)
     app.include_router(organizations.router)
     app.include_router(workspaces.router)

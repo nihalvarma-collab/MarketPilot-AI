@@ -1,5 +1,6 @@
 """Application configuration loaded safely from environment variables."""
 
+import re
 from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlsplit
@@ -21,6 +22,8 @@ _WEAK_SECRET_SUBSTRINGS: tuple[str, ...] = (
     "default-secret",
     "secret-key-here",
 )
+
+_SAFE_MODEL_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
 
 
 class Settings(BaseSettings):
@@ -46,6 +49,9 @@ class Settings(BaseSettings):
     test_database_url: SecretStr | None = None
     expected_db_endpoint: str | None = None
     google_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_max_retries: int = Field(default=2, ge=0, le=5)
+    gemini_timeout_seconds: float | None = Field(default=None, gt=0.0, le=120.0)
     secret_key: SecretStr | None = None
 
     # Authentication, cookies, and CORS (Phase 7)
@@ -82,6 +88,7 @@ class Settings(BaseSettings):
         "database_url",
         "test_database_url",
         "google_api_key",
+        "gemini_timeout_seconds",
         "secret_key",
         "expected_db_endpoint",
         "cookie_domain",
@@ -93,6 +100,16 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @field_validator("gemini_model", mode="after")
+    @classmethod
+    def _validate_gemini_model(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned or not _SAFE_MODEL_NAME_PATTERN.match(cleaned):
+            raise ValueError(
+                "GEMINI_MODEL must be a valid model identifier without spaces or query parameters."
+            )
+        return cleaned
 
     @field_validator("expected_db_endpoint", mode="after")
     @classmethod
@@ -209,6 +226,15 @@ class Settings(BaseSettings):
     def is_mock_llm(self) -> bool:
         """Return True when configured to use the offline mock LLM provider."""
         return self.llm_provider == "mock"
+
+    @property
+    def effective_gemini_timeout_seconds(self) -> float:
+        """Return Gemini timeout override or fall back to global llm_timeout_seconds."""
+        return (
+            self.gemini_timeout_seconds
+            if self.gemini_timeout_seconds is not None
+            else self.llm_timeout_seconds
+        )
 
 
 @lru_cache(maxsize=1)

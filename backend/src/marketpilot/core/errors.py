@@ -138,6 +138,22 @@ class LLMRateLimitError(LLMProviderError):
     retryable = True
 
 
+class LLMQuotaExhaustedError(LLMRateLimitError):
+    code = "LLM_QUOTA_EXHAUSTED"
+    http_status = 429
+    category = ErrorCategory.POLICY
+    retryable = False
+
+
+class LLMAuthenticationError(LLMProviderError):
+    # Use 502 (not 401) so frontend auth interceptors never mistake provider
+    # API-key errors for an expired MarketPilot user JWT session.
+    code = "LLM_AUTHENTICATION_FAILED"
+    http_status = 502
+    category = ErrorCategory.PERMANENT
+    retryable = False
+
+
 class LLMInvalidResponseError(LLMProviderError):
     code = "LLM_INVALID_RESPONSE"
     http_status = 502

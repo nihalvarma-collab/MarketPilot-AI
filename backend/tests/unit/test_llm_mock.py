@@ -7,13 +7,13 @@ from pydantic import BaseModel
 
 from marketpilot.core.config import Settings
 from marketpilot.core.errors import (
-    ConfigurationError,
     LLMInvalidResponseError,
     LLMProviderError,
     LLMRateLimitError,
     LLMTimeoutError,
 )
 from marketpilot.llm import (
+    GeminiLLMProvider,
     LLMRequest,
     MockFailureMode,
     MockLLMProvider,
@@ -143,11 +143,14 @@ async def test_mock_provider_rejects_invalid_fixture_and_missing_fixture() -> No
         await empty_provider.generate_structured(_make_request())
 
 
-def test_factory_rejects_unimplemented_gemini_provider() -> None:
+def test_factory_creates_gemini_provider_when_configured() -> None:
+    dummy_key = "AIzaDummyKeyNotUsed1234567890"
     settings = Settings(
         _env_file=None,
         llm_provider="gemini",
-        google_api_key="AIzaDummyKeyNotUsed1234567890",
+        google_api_key=dummy_key,
     )
-    with pytest.raises(ConfigurationError, match="Phase 11"):
-        create_llm_provider(settings)
+    provider = create_llm_provider(settings)
+    assert isinstance(provider, GeminiLLMProvider)
+    assert provider.provider_name == "gemini"
+    assert dummy_key not in repr(provider)

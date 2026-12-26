@@ -103,6 +103,7 @@ async def start_campaign_workflow(
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=128)] = None,
 ) -> WorkflowRunResponse:
     correlation_id = get_correlation_id() or "api"
+    provider_name = str(getattr(llm_provider, "provider_name", settings.llm_provider))
     run, created_new = await queue_workflow_run(
         session,
         tenant=tenant,
@@ -117,6 +118,7 @@ async def start_campaign_workflow(
         seed_key=body.seed_key,
         idempotency_key=idempotency_key,
         correlation_id=correlation_id,
+        llm_provider_name=provider_name,
     )
     if created_new and run.checkpoint_thread_id is not None:
         # Commit WorkflowRun before scheduling so the background task's isolated DB

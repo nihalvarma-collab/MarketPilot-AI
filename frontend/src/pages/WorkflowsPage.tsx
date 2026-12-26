@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
@@ -28,8 +28,16 @@ import {
   formatShortId,
   humanizeLabel,
 } from '../lib/format'
-import { approvalsApi, assetsApi, campaignsApi, workflowsApi } from '../services/api'
+import { approvalsApi, assetsApi, campaignsApi, llmApi, workflowsApi } from '../services/api'
 import type { SimulatedActionType, WorkflowIntent, WorkflowRunResponse } from '../types/api'
+
+const ACTIVE_RUN_STATUSES = new Set(['queued', 'running'])
+const TERMINAL_RUN_STATUSES = new Set([
+  'completed',
+  'failed',
+  'cancelled',
+  'awaiting_approval',
+])
 
 const workflowSchema = z.object({
   campaign_id: z.string().min(1, 'Select a campaign'),
@@ -66,6 +74,13 @@ export function WorkflowsPage() {
   const initialCampaignId = searchParams.get('campaignId') ?? ''
   const [selectedRunId, setSelectedRunId] = useState<string>(searchParams.get('runId') ?? '')
   const [approvalModalOpen, setApprovalModalOpen] = useState(false)
+
+  const llmStatusQuery = useQuery({
+    queryKey: ['llm', 'status'],
+    queryFn: llmApi.status,
+    staleTime: 60_000,
+    retry: 1,
+  })
 
   const campaignsQuery = useQuery({
     queryKey: ['campaigns', workspaceId],
@@ -113,6 +128,35 @@ export function WorkflowsPage() {
     queryFn: () => assetsApi.listForCampaign(workspaceId, selectedCampaignIdForAssets, 50),
     enabled: Boolean(approvalModalOpen && workspaceId && selectedCampaignIdForAssets),
   })
+
+  const prevRunStatusRef = useRef<{ runId: string; status: string } | null>(null)
+  const selectedStatus = selectedRunQuery.data?.status
+
+  // Automatically refetch agent runs, outputs, and history exactly once when the
+  // currently selected run transitions from queued/running to a terminal status.
+  useEffect(() => {
+    if (!workspaceId || !selectedRunId || !selectedStatus) {
+      return
+    }
+    const prev = prevRunStatusRef.current
+    if (
+      prev !== null &&
+      prev.runId === selectedRunId &&
+      ACTIVE_RUN_STATUSES.has(prev.status) &&
+      TERMINAL_RUN_STATUSES.has(selectedStatus)
+    ) {
+      queryClient.invalidateQueries({
+        queryKey: ['workflow', workspaceId, selectedRunId, 'agent-runs'],
+      })
+      queryClient.invalidateQueries({
+        queryKey: ['workflow', workspaceId, selectedRunId, 'outputs'],
+      })
+      queryClient.invalidateQueries({
+        queryKey: ['workflows', workspaceId],
+      })
+    }
+    prevRunStatusRef.current = { runId: selectedRunId, status: selectedStatus }
+  }, [queryClient, selectedRunId, selectedStatus, workspaceId])
 
   const form = useForm<z.infer<typeof workflowSchema>>({
     resolver: zodResolver(workflowSchema),
@@ -260,12 +304,17 @@ export function WorkflowsPage() {
   }
 
   const selectedRun = selectedRunQuery.data
+  const activeProvider = llmStatusQuery.data?.active_provider ?? 'mock'
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="AI Workflow Center"
-        description="Submit marketing goals to the LangGraph MasterOrchestrator using MockLLMProvider (Demo Mode)."
+        description={
+          activeProvider === 'gemini'
+            ? 'Submit marketing goals to the LangGraph MasterOrchestrator using Gemini Mode (real LLM-generated responses) in Demo Mode (fictional business context; external actions disabled). Switch between Mock and Gemini in Settings.'
+            : 'Submit marketing goals to the LangGraph MasterOrchestrator using Mock Mode (simulated deterministic outputs) in Demo Mode (fictional business context; external actions disabled). Switch between Mock and Gemini in Settings.'
+        }
         badge={<DemoModeBadge compact />}
         actions={
           <Button
@@ -394,7 +443,7 @@ export function WorkflowsPage() {
             <FieldLabel
               htmlFor="wf-seed"
               label="Mock fixture seed key"
-              hint="Matches MockLLMProvider"
+              hint="Used in Mock Mode only"
             >
               <Input id="wf-seed" {...form.register('seed_key')} />
             </FieldLabel>
@@ -483,12 +532,27 @@ export function WorkflowsPage() {
                         {selectedRun.id}
                       </span>
                       <StatusBadge status={selectedRun.status} />
-                      <Badge tone="violet">{selectedRun.llm_provider}</Badge>
+                      <Badge tone={selectedRun.llm_provider === 'gemini' ? 'blue' : 'violet'}>
+                        {selectedRun.llm_provider === 'gemini'
+                          ? 'LLM: Gemini (Real AI)'
+                          : 'LLM: Mock (Simulated)'}
+                      </Badge>
+                      {selectedRun.is_simulated ? (
+                        <Badge tone="amber">Demo Mode · External Actions Disabled</Badge>
+                      ) : null}
                     </div>
                     <p className="mt-1 break-words text-xs text-slate-400">
                       Intent: {humanizeLabel(selectedRun.intent_type)} · Correlation:{' '}
                       <span className="break-all font-mono">{selectedRun.correlation_id}</span>
                     </p>
+                    {selectedRun.llm_provider === 'gemini' && selectedRun.is_simulated ? (
+                      <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
+                        LLM Provider: <strong className="text-blue-300">Gemini</strong> (real AI
+                        generation) · Execution Environment: <strong>Demo Mode</strong> · Business
+                        Data: <strong>Simulated Demo Data</strong> · External Actions:{' '}
+                        <strong>Disabled</strong>
+                      </p>
+                    ) : null}
                     {selectedRun.checkpoint_thread_id ? (
                       <p className="mt-0.5 truncate font-mono text-[11px] text-slate-500">
                         Thread: {selectedRun.checkpoint_thread_id}
@@ -574,7 +638,16 @@ export function WorkflowsPage() {
                             {out.risk_flags.length > 0 ? (
                               <Badge tone="rose">{out.risk_flags.length} risk flag(s)</Badge>
                             ) : null}
-                            {out.is_simulated ? <Badge tone="violet">Simulated Demo</Badge> : null}
+                            {selectedRun.llm_provider === 'gemini' ? (
+                              <>
+                                <Badge tone="blue">Gemini Output</Badge>
+                                {out.is_simulated ? (
+                                  <Badge tone="violet">Demo Mode Context</Badge>
+                                ) : null}
+                              </>
+                            ) : out.is_simulated ? (
+                              <Badge tone="violet">Simulated Demo</Badge>
+                            ) : null}
                             <Badge tone={out.is_valid ? 'emerald' : 'rose'}>
                               {out.is_valid ? 'Valid' : 'Invalid'}
                             </Badge>

@@ -64,6 +64,39 @@ describe('Core SaaS pages backend integration', () => {
       demo_mode: true,
       llm_provider: 'mock',
     })
+    vi.spyOn(api.llmApi, 'status').mockResolvedValue({
+      active_provider: 'mock',
+      default_provider: 'mock',
+      demo_mode: true,
+      gemini_configured: true,
+      gemini_model: 'gemini-3.5-flash-lite',
+      gemini_timeout_seconds: 30,
+      gemini_max_retries: 2,
+      providers: [
+        {
+          name: 'mock',
+          label: 'Mock Mode (Simulated Demo)',
+          model_name: 'mock-deterministic-v1',
+          configured: true,
+          is_simulated: true,
+          status: 'ready',
+          details: 'Offline deterministic fixtures active.',
+          quota_note: 'Unlimited local runs.',
+          last_verified_at: null,
+        },
+        {
+          name: 'gemini',
+          label: 'Google Gemini Mode',
+          model_name: 'gemini-3.5-flash-lite',
+          configured: true,
+          is_simulated: false,
+          status: 'configured_unverified',
+          details: 'API key configured on server, not verified yet.',
+          quota_note: 'Subject to free-tier quotas.',
+          last_verified_at: null,
+        },
+      ],
+    })
   })
 
   it('creates a campaign and navigates to its detail page', async () => {
@@ -392,10 +425,11 @@ describe('Core SaaS pages backend integration', () => {
     )
     vi.spyOn(api.organizationsApi, 'get').mockImplementation(() => new Promise(() => {}))
     vi.spyOn(api.workspacesApi, 'get').mockImplementation(() => new Promise(() => {}))
+    vi.spyOn(api.llmApi, 'status').mockImplementation(() => new Promise(() => {}))
 
     renderAuthenticated('/settings')
     expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument()
-    expect(screen.getAllByText('Checking…')).toHaveLength(2)
+    expect(screen.getAllByText('Checking…')).toHaveLength(3)
     expect(screen.queryByText('Error')).not.toBeInTheDocument()
     expect(screen.queryByText('$0.00')).not.toBeInTheDocument()
 
@@ -405,6 +439,112 @@ describe('Core SaaS pages backend integration', () => {
     healthRejected = true
     rejectHealth?.(healthErr)
     expect(await screen.findByText('Error')).toBeInTheDocument()
+  })
+
+  it('supports dual LLM provider verification and switching on Settings without key inputs', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(api.infraApi, 'ready').mockResolvedValue({
+      status: 'ready',
+      database: 'ok',
+      checkpointer: 'ok',
+    })
+    vi.spyOn(api.organizationsApi, 'get').mockResolvedValue({
+      id: 'org-1',
+      name: 'Northstar Org',
+      slug: 'northstar-org',
+      plan_tier: 'demo',
+      global_paused: false,
+      created_at: '2026-12-25T10:00:00Z',
+    })
+    vi.spyOn(api.workspacesApi, 'get').mockResolvedValue({
+      id: 'ws-1',
+      organization_id: 'org-1',
+      name: 'BrewNest Demo',
+      workspace_mode: 'demo',
+      monthly_budget_cap_usd: '5000.00',
+      max_agent_steps_per_run: 25,
+      kill_switch_active: false,
+      created_at: '2026-12-25T10:00:00Z',
+    })
+    const verifySpy = vi.spyOn(api.llmApi, 'verify').mockResolvedValue({
+      active_provider: 'mock',
+      default_provider: 'mock',
+      demo_mode: true,
+      gemini_configured: true,
+      gemini_model: 'gemini-3.5-flash-lite',
+      gemini_timeout_seconds: 30,
+      gemini_max_retries: 2,
+      providers: [
+        {
+          name: 'mock',
+          label: 'Mock Mode (Simulated Demo)',
+          model_name: 'mock-deterministic-v1',
+          configured: true,
+          is_simulated: true,
+          status: 'ready',
+          details: 'Offline deterministic fixtures active.',
+          quota_note: 'Unlimited local runs.',
+          last_verified_at: null,
+        },
+        {
+          name: 'gemini',
+          label: 'Google Gemini Mode',
+          model_name: 'gemini-3.5-flash-lite',
+          configured: true,
+          is_simulated: false,
+          status: 'connected',
+          details: 'Gemini model verified via metadata probe.',
+          quota_note: 'Subject to free-tier quotas.',
+          last_verified_at: '2026-12-26T10:00:00Z',
+        },
+      ],
+    })
+    const selectSpy = vi.spyOn(api.llmApi, 'selectProvider').mockResolvedValue({
+      active_provider: 'gemini',
+      default_provider: 'mock',
+      demo_mode: true,
+      gemini_configured: true,
+      gemini_model: 'gemini-3.5-flash-lite',
+      gemini_timeout_seconds: 30,
+      gemini_max_retries: 2,
+      providers: [
+        {
+          name: 'mock',
+          label: 'Mock Mode (Simulated Demo)',
+          model_name: 'mock-deterministic-v1',
+          configured: true,
+          is_simulated: true,
+          status: 'ready',
+          details: 'Offline deterministic fixtures active.',
+          quota_note: 'Unlimited local runs.',
+          last_verified_at: null,
+        },
+        {
+          name: 'gemini',
+          label: 'Google Gemini Mode',
+          model_name: 'gemini-3.5-flash-lite',
+          configured: true,
+          is_simulated: false,
+          status: 'connected',
+          details: 'Gemini model verified via metadata probe.',
+          quota_note: 'Subject to free-tier quotas.',
+          last_verified_at: '2026-12-26T10:00:00Z',
+        },
+      ],
+    })
+
+    renderAuthenticated('/settings')
+    expect(await screen.findByText('Configured (Unverified)')).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText(/AIza/i)).not.toBeInTheDocument()
+    expect(document.querySelector('input[type="password"]')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: /Verify Gemini Availability/i }))
+    await waitFor(() => expect(verifySpy).toHaveBeenCalledWith('gemini'))
+    expect(await screen.findByText('Verified Available')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Switch to Gemini Mode/i }))
+    await waitFor(() => expect(selectSpy).toHaveBeenCalledWith('gemini'))
+    expect(await screen.findByText(/Active: Gemini Mode/)).toBeInTheDocument()
   })
 
   it('shows loading hint for agent runs on Dashboard and renders mobile drawer close button only when open', async () => {
@@ -447,5 +587,184 @@ describe('Core SaaS pages backend integration', () => {
     expect(closeBtn.className).toContain('w-11')
     await user.click(closeBtn)
     expect(screen.queryByRole('button', { name: 'Close navigation menu' })).not.toBeInTheDocument()
+  })
+
+  it('auto-refetches agent runs and outputs once when a running workflow completes', async () => {
+    const baseRun = {
+      id: 'wf-auto-1',
+      organization_id: 'org-1',
+      workspace_id: 'ws-1',
+      campaign_id: 'camp-1',
+      intent_type: 'full_campaign',
+      is_simulated: true,
+      llm_provider: 'gemini',
+      total_cost_usd: '0.000000',
+      correlation_id: 'req_auto1',
+      idempotency_key: 'idem_auto1',
+      checkpoint_thread_id: 'mp:org:org-1:ws:ws-1:workflow:wf-auto-1',
+      task_plan_json: {},
+      error_code: null,
+      error_message: null,
+      created_at: '2026-12-26T10:00:00Z',
+    }
+    vi.spyOn(api.campaignsApi, 'list').mockResolvedValue([])
+    vi.spyOn(api.workflowsApi, 'list').mockResolvedValue([{ ...baseRun, status: 'running' }])
+    let getCount = 0
+    vi.spyOn(api.workflowsApi, 'get').mockImplementation(async () => {
+      getCount += 1
+      return { ...baseRun, status: getCount >= 2 ? 'completed' : 'running' }
+    })
+    let runsCalls = 0
+    const runsSpy = vi.spyOn(api.workflowsApi, 'listAgentRuns').mockImplementation(async () => {
+      runsCalls += 1
+      return runsCalls >= 2
+        ? [
+            {
+              id: 'ar-auto-1',
+              workflow_run_id: 'wf-auto-1',
+              agent_id: 'market_research',
+              agent_version: '1.0.0',
+              status: 'completed',
+              attempt_number: 1,
+              input_tokens: 100,
+              output_tokens: 120,
+              latency_ms: 900,
+              error_code: null,
+              error_message: null,
+              created_at: '2026-12-26T10:00:05Z',
+            },
+          ]
+        : []
+    })
+    let outCalls = 0
+    const outSpy = vi.spyOn(api.workflowsApi, 'listOutputs').mockImplementation(async () => {
+      outCalls += 1
+      return outCalls >= 2
+        ? [
+            {
+              id: 'out-auto-1',
+              agent_run_id: 'ar-auto-1',
+              schema_version: 'market_research_v1',
+              payload_json: { data_origin: 'simulated_demo' },
+              input_artifact_ids: [],
+              risk_flags: [],
+              is_simulated: true,
+              is_valid: true,
+              created_at: '2026-12-26T10:00:05Z',
+            },
+          ]
+        : []
+    })
+    vi.spyOn(api.llmApi, 'status').mockResolvedValue({
+      active_provider: 'gemini',
+      default_provider: 'mock',
+      demo_mode: true,
+      gemini_configured: true,
+      gemini_model: 'gemini-3.5-flash-lite',
+      gemini_timeout_seconds: 30,
+      gemini_max_retries: 0,
+      providers: [
+        {
+          name: 'mock',
+          label: 'Mock Mode (Simulated Demo)',
+          model_name: 'mock-deterministic-v1',
+          configured: true,
+          is_simulated: true,
+          status: 'ready',
+          details: 'Offline deterministic fixtures.',
+          quota_note: 'Unlimited.',
+          last_verified_at: null,
+        },
+        {
+          name: 'gemini',
+          label: 'Google Gemini Mode',
+          model_name: 'gemini-3.5-flash-lite',
+          configured: true,
+          is_simulated: false,
+          status: 'connected',
+          details: 'Verified.',
+          quota_note: 'Free-tier quotas.',
+          last_verified_at: '2026-12-26T10:00:00Z',
+        },
+      ],
+    })
+
+    renderAuthenticated('/workflows?runId=wf-auto-1')
+    expect(await screen.findByText('No agent runs recorded yet.')).toBeInTheDocument()
+    expect(await screen.findByText('LLM: Gemini (Real AI)')).toBeInTheDocument()
+    expect(await screen.findByText('Demo Mode · External Actions Disabled')).toBeInTheDocument()
+    expect(await screen.findByText(/Gemini Mode \(real LLM-generated responses\)/i)).toBeInTheDocument()
+    expect(screen.queryByText(/using MockLLMProvider/i)).not.toBeInTheDocument()
+
+    // Wait for the 2s polling tick to observe completed status and auto-refetch trace/outputs.
+    expect(await screen.findByText('Market Research', {}, { timeout: 5000 })).toBeInTheDocument()
+    expect(await screen.findByText('Gemini Output', {}, { timeout: 5000 })).toBeInTheDocument()
+    expect(await screen.findByText('Demo Mode Context')).toBeInTheDocument()
+    expect(runsSpy).toHaveBeenCalledTimes(2)
+    expect(outSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it('displays accurate Mock Mode labels on Settings and Workflows without Gemini claims', async () => {
+    vi.spyOn(api.campaignsApi, 'list').mockResolvedValue([])
+    vi.spyOn(api.workflowsApi, 'list').mockResolvedValue([
+      {
+        id: 'wf-mock-1',
+        organization_id: 'org-1',
+        workspace_id: 'ws-1',
+        campaign_id: 'camp-1',
+        intent_type: 'full_campaign',
+        status: 'completed',
+        is_simulated: true,
+        llm_provider: 'mock',
+        total_cost_usd: '0.000000',
+        correlation_id: 'req_mock1',
+        idempotency_key: 'idem_mock1',
+        checkpoint_thread_id: 'mp:org:org-1:ws:ws-1:workflow:wf-mock-1',
+        task_plan_json: {},
+        error_code: null,
+        error_message: null,
+        created_at: '2026-12-26T10:00:00Z',
+      },
+    ])
+    vi.spyOn(api.workflowsApi, 'get').mockResolvedValue({
+      id: 'wf-mock-1',
+      organization_id: 'org-1',
+      workspace_id: 'ws-1',
+      campaign_id: 'camp-1',
+      intent_type: 'full_campaign',
+      status: 'completed',
+      is_simulated: true,
+      llm_provider: 'mock',
+      total_cost_usd: '0.000000',
+      correlation_id: 'req_mock1',
+      idempotency_key: 'idem_mock1',
+      checkpoint_thread_id: 'mp:org:org-1:ws:ws-1:workflow:wf-mock-1',
+      task_plan_json: {},
+      error_code: null,
+      error_message: null,
+      created_at: '2026-12-26T10:00:00Z',
+    })
+    const runsSpy = vi.spyOn(api.workflowsApi, 'listAgentRuns').mockResolvedValue([])
+    const outSpy = vi.spyOn(api.workflowsApi, 'listOutputs').mockResolvedValue([
+      {
+        id: 'out-mock-1',
+        agent_run_id: 'ar-mock-1',
+        schema_version: 'market_research_v1',
+        payload_json: {},
+        input_artifact_ids: [],
+        risk_flags: [],
+        is_simulated: true,
+        is_valid: true,
+        created_at: '2026-12-26T10:00:05Z',
+      },
+    ])
+
+    renderAuthenticated('/workflows?runId=wf-mock-1')
+    expect(await screen.findByText('LLM: Mock (Simulated)')).toBeInTheDocument()
+    expect(await screen.findByText('Simulated Demo')).toBeInTheDocument()
+    expect(screen.queryByText('Gemini Output')).not.toBeInTheDocument()
+    // Already-completed historical run triggers only the initial fetch (no extra invalidations).
+    expect(runsSpy).toHaveBeenCalledTimes(1)
+    expect(outSpy).toHaveBeenCalledTimes(1)
   })
 })

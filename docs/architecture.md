@@ -1,6 +1,6 @@
 # MarketPilot AI — System Architecture
 
-> **Operating Status:** Demo Mode portfolio implementation backed by `MockLLMProvider` and simulated fixtures (`DEMO_MODE=true`, `LLM_PROVIDER=mock`). Live Gemini calls, real SEO/search APIs, real advertising analytics, and real external social/email publishing are **not implemented**.
+> **Operating Status:** Dual-provider architecture supporting `MockLLMProvider` (default offline Demo Mode) and official `google-genai` `GeminiLLMProvider` (server-side `GOOGLE_API_KEY`, configurable `GEMINI_MODEL`). Real SEO/search APIs, real advertising analytics, and real external social/email publishing are **not implemented** (`DEMO_MODE=true` keeps external actions simulated).
 
 ---
 
@@ -13,7 +13,8 @@ flowchart LR
     API["FastAPI Backend<br/>(127.0.0.1:8000, Windows SelectorEventLoop)"]
     Auth["Argon2id + HS256 Access JWT<br/>+ Rotating HttpOnly Refresh Cookie"]
     Orch["LangGraph MasterOrchestrator<br/>(10 Active Agents, 5 Intents)"]
-    LLM["MockLLMProvider<br/>(Deterministic Demo Fixtures)"]
+    Mgr["LLMProviderManager<br/>(Centralized Factory & Runtime Switch)"]
+    LLM["MockLLMProvider (Default)<br/>| GeminiLLMProvider (google-genai)"]
     Policy["ToolPolicyEngine<br/>(Kill Switch, RBAC, Mode, Budget, SHA-256)"]
     Sink["SimulatedExecutionSink<br/>(external_network_called=False)"]
     DB[("PostgreSQL / Neon<br/>15 Domain Tables + 4 Checkpoint Tables")]
@@ -21,7 +22,8 @@ flowchart LR
     UI --> Proxy --> API
     API --> Auth
     API --> Orch
-    Orch --> LLM
+    API --> Mgr
+    Orch --> Mgr --> LLM
     API --> Policy --> Sink
     Auth --> DB
     API --> DB
@@ -179,10 +181,23 @@ Composite `(organization_id, workspace_id, ...)` foreign keys enforce tenant int
 - Route-level `React.lazy` + `<Suspense>` code splitting in `frontend/src/routes/AppRoutes.tsx` (main chunk `1,046.07 kB -> 521.24 kB`, `-50.2%`; Recharts isolated in its own async chunk `434.24 kB`; page chunks `2.92–15.56 kB`).
 - Zero real external publishing, email sending, ads, or paid API usage.
 
+### Dual-Provider Security & Cost Controls
+- **Server-side keys only:** `GOOGLE_API_KEY` is loaded via `pydantic-settings` (`SecretStr`), never returned from `/health`, `/ready`, `/api/v1/llm/status`, logs, or exceptions, and never accepted from frontend requests (`extra="forbid"`).
+- **Single retry budget under Gemini:** `GeminiLLMProvider` handles bounded transient retries (`GEMINI_MAX_RETRIES`); `workflow_service.py` sets orchestrator `max_retries_per_agent=0` for Gemini so retries do not multiply quota consumption.
+- **No silent fallback & non-overridable safety:** Exhausted quota (`LLMQuotaExhaustedError`, non-retryable `429`) and auth failure (`LLMAuthenticationError`, non-retryable `502`) fail explicitly; users switch manually to Mock Mode. Deterministic `BrandSafetyAgent` prohibited-claim screening, budget caps, tool allowlists, and `SimulatedExecutionSink` remain enforced identically across both providers.
+- **Metadata-only verification:** `POST /api/v1/llm/verify` calls `models.get()` (**zero generation tokens**); Gemini is never marked `connected` solely because an API key is configured.
+- **UI provenance separation:** `WorkflowsPage` distinguishes LLM provider (`LLM: Gemini (Real AI)` vs `LLM: Mock (Simulated)`) from workspace execution mode (`Demo Mode · External Actions Disabled`) without altering persisted `is_simulated` semantics.
+
+### Verified Real Gemini `FULL_CAMPAIGN` Run (Neon TEST)
+- Run ID: `a612dea6-e17e-4409-8be4-ee1b03653efa` (`gemini-3.5-flash-lite`, `GEMINI_MAX_RETRIES=0`, zero Mock fallback)
+- `9 / 9` agents completed on attempt `#1` (`18,073` total tokens: `12,260` in / `5,813` out; `29,343 ms` summed latency)
+- Budget validation passed at exact `$500.00` (`$200` Instagram, `$125` Email, `$100` Blog SEO, `$75` Paid Search)
+- Persisted `7` draft `content_assets`, `4` `analytics_snapshots`, `13` `checkpoints`, `2` `audit_logs`, `0` automatic `approvals`, `0` `integrations`
+
 ### Known Architectural Limitations (Before Production)
-1. **PostgreSQL RLS (Migration `0003`):** Deferred; requires a dedicated non-owner DB runtime role.
-2. **Distributed rate limiter & job queue:** Auth rate limiter (`SlidingWindowRateLimiter`) and `SimulatedExecutionSink` are in-process memory; workflow execution uses FastAPI `BackgroundTasks` rather than Celery/ARQ/Temporal.
-3. **Telemetry N+1 fetches:** `DashboardPage` and `AgentsPage` fan out per-workflow `agent-runs` / `outputs` requests; add a server-side aggregate endpoint before high volume.
-4. **No dedicated `analytics_snapshots` HTTP endpoint:** Simulated snapshots are persisted in PostgreSQL (`analytics_snapshots`), with no public read endpoint yet.
-5. **Future Gemini Integration:** Swap in a live `LLMProvider` implementation behind `create_llm_provider()` with strict cost caps, timeouts, retry rules, grounded citations, and secret management.
+1. **Fictional Demo Data & Model-Generated Reasoning:** BrewNest Coffee is fictional; market research outputs are model-generated (not live web/market feeds), and analytics use supplied simulated demo data. Individual validation does not imply production readiness.
+2. **PostgreSQL RLS (Migration `0003`):** Deferred; requires a dedicated non-owner DB runtime role.
+3. **Single-process MVP state:** Auth rate limiter, `LLMProviderManager` runtime selection, and `SimulatedExecutionSink` are in-process memory; workflow execution uses FastAPI `BackgroundTasks` rather than Celery/ARQ/Temporal.
+4. **Telemetry N+1 fetches:** `DashboardPage` and `AgentsPage` fan out per-workflow `agent-runs` / `outputs` requests; add a server-side aggregate endpoint before high volume.
+5. **No dedicated `analytics_snapshots` HTTP endpoint:** Simulated snapshots are persisted in PostgreSQL (`analytics_snapshots`), with no public read endpoint yet.
 6. **Real Platform Integrations:** Implement OAuth flows, KMS-encrypted credential storage inside `integrations`, webhook delivery reconciliation, and explicit opt-in gates for `WorkspaceMode.REAL`.

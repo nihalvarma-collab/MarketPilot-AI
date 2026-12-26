@@ -13,13 +13,20 @@ router = APIRouter(tags=["infra"])
 
 
 @router.get("/health")
-async def health(settings: Annotated[Settings, Depends(get_app_settings)]) -> dict[str, object]:
+async def health(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_app_settings)],
+) -> dict[str, object]:
     """Liveness probe requiring no database connection."""
+    manager = getattr(request.app.state, "llm_provider_manager", None)
+    active_provider = (
+        manager.active_provider_name if manager is not None else settings.llm_provider
+    )
     return {
         "status": "ok",
         "app_name": settings.app_name,
         "demo_mode": settings.demo_mode,
-        "llm_provider": settings.llm_provider,
+        "llm_provider": active_provider,
     }
 
 

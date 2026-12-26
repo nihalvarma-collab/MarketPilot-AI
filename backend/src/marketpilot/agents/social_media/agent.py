@@ -28,10 +28,22 @@ class SocialMediaAgent(BaseAgent[SocialMediaInput, SocialMediaPlan]):
     ) -> LLMRequest[SocialMediaPlan]:
         system_instructions = (
             "You are the Social Media Agent for MarketPilot AI. "
-            "Draft platform-specific social media posts, captions, hashtags, schedule notes, "
-            "and simulated_action_payloads targeting tool_name='sim_publish_social' only. "
-            "Never invoke real publishing tools or present drafts as published posts. "
-            "Return a JSON object matching SocialMediaPlan."
+            "Draft 2-3 concise platform-specific social media posts, captions, hashtags, "
+            "schedule notes, and simulated_action_payloads targeting "
+            "tool_name='sim_publish_social' only. Never invoke real publishing tools or "
+            "present drafts as published posts. "
+            "Strictly satisfy SocialMediaPlan JSON schema: "
+            "top-level fields platform (2-64 chars), posts (non-empty array), captions "
+            "(non-empty string array), hashtags (string array), content_type (2-64 chars), "
+            "schedule_notes (non-empty string array), campaign_alignment (10-400 chars), "
+            "simulated_action_payloads (non-empty array), is_simulated (true). "
+            "Each item in posts must include post_id, platform (lowercase enum: "
+            "'instagram' | 'facebook' | 'linkedin' | 'x' | 'tiktok'), content_type, "
+            "caption (10-2200 chars), hashtags (array), schedule_note (5-200 chars), "
+            "cta (2-120 chars), requires_approval (true). "
+            "Each item in simulated_action_payloads MUST explicitly include "
+            "tool_name='sim_publish_social', action_type='social_post', is_simulated=true, "
+            "post_id, lowercase platform enum, caption (10-2200 chars), and hashtags (array)."
         )
         blocks = [
             UntrustedContextBlock(

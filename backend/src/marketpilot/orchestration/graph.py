@@ -500,10 +500,15 @@ class MasterOrchestrator:
                 seed_key=state["campaign_request"].seed_key,
                 input_artifact_ids=input_artifact_ids,
             )
-            check_simulated_output_invariant(
-                is_demo=state["tenant_context"].is_demo,
-                output_is_simulated=output.is_simulated,
-            )
+            # Strictly enforce simulated output invariant when running Mock Mode so
+            # a broken mock can never spoof live provenance. Non-mock providers (e.g.
+            # Gemini) legitimately return is_simulated=False while external tools,
+            # publishing, approvals, and Brand Safety stay Demo-restricted.
+            if getattr(self._llm_provider, "provider_name", "mock") == "mock":
+                check_simulated_output_invariant(
+                    is_demo=state["tenant_context"].is_demo,
+                    output_is_simulated=output.is_simulated,
+                )
             # Re-wrap generic AgentOutput into a concrete module-level subclass
             # so checkpoint serialization preserves the typed payload safely.
             output = output_model(

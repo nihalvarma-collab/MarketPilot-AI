@@ -20,7 +20,7 @@ from marketpilot.db.repositories import (
     UserRepository,
     WorkspaceRepository,
 )
-from marketpilot.llm import LLMProvider
+from marketpilot.llm import LLMProvider, LLMProviderManager
 from marketpilot.tools.simulated_sink import SimulatedExecutionSink
 
 
@@ -32,7 +32,20 @@ def get_rate_limiter(request: Request) -> SlidingWindowRateLimiter:
     return request.app.state.rate_limiter
 
 
+def get_llm_provider_manager(request: Request) -> LLMProviderManager:
+    manager = getattr(request.app.state, "llm_provider_manager", None)
+    if manager is None:
+        raise ConfigurationError(
+            "LLM provider manager is not initialized.",
+            code="LLM_MANAGER_UNAVAILABLE",
+        )
+    return manager
+
+
 def get_llm_provider(request: Request) -> LLMProvider:
+    manager = getattr(request.app.state, "llm_provider_manager", None)
+    if manager is not None:
+        return manager.get_active_provider()
     return request.app.state.llm_provider
 
 

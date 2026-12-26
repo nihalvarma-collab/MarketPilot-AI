@@ -73,6 +73,7 @@ async def queue_workflow_run(
     seed_key: str | None,
     idempotency_key: str | None,
     correlation_id: str,
+    llm_provider_name: str = "mock",
 ) -> tuple[WorkflowRun, bool]:
     """Validate and persist a queued WorkflowRun before background execution.
 
@@ -138,7 +139,7 @@ async def queue_workflow_run(
         status="queued",
         is_simulated=tenant.is_demo,
         task_plan_json=plan.model_dump(mode="json"),
-        llm_provider="mock",
+        llm_provider=llm_provider_name,
         total_cost_usd=Decimal("0.000000"),
         correlation_id=correlation_id,
         idempotency_key=idempotency_key,
@@ -157,6 +158,7 @@ async def queue_workflow_run(
         metadata_json={
             "campaign_id": str(campaign_id),
             "intent_type": intent.value,
+            "llm_provider": llm_provider_name,
             "checkpoint_thread_id": thread_id,
         },
     )
@@ -305,6 +307,10 @@ async def execute_workflow_background(
             registry=registry,
             checkpointer=checkpointer,
         )
+        provider_name = str(getattr(llm_provider, "provider_name", settings.llm_provider))
+        # GeminiLLMProvider already performs bounded transient retries internally;
+        # avoid multiplying retries across orchestrator + provider on free-tier quotas.
+        effective_max_retries = 0 if provider_name == "gemini" else settings.max_retries_per_agent
         wf_input = WorkflowInput(
             tenant_context=tenant,
             business_profile=profile_input,
@@ -313,7 +319,7 @@ async def execute_workflow_background(
             workflow_intent=resolved_intent,
             include_copywriting=include_copywriting,
             kill_switch_active=kill_switch_active,
-            max_retries_per_agent=settings.max_retries_per_agent,
+            max_retries_per_agent=effective_max_retries,
             max_agent_steps=effective_max_steps,
         )
         result = await orchestrator.run(

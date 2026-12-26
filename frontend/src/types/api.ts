@@ -1,4 +1,35 @@
 export type Role = 'viewer' | 'marketer' | 'approver' | 'admin' | 'owner'
+export type LLMProviderName = 'mock' | 'gemini'
+export type LLMProviderState =
+  | 'ready'
+  | 'configured_unverified'
+  | 'connected'
+  | 'unconfigured'
+  | 'unavailable'
+
+export interface LLMProviderStatusItem {
+  name: LLMProviderName
+  label: string
+  model_name: string
+  configured: boolean
+  is_simulated: boolean
+  status: LLMProviderState
+  details: string
+  quota_note: string
+  last_verified_at: string | null
+}
+
+export interface LLMProvidersStatusResponse {
+  active_provider: LLMProviderName
+  default_provider: LLMProviderName
+  demo_mode: boolean
+  gemini_configured: boolean
+  gemini_model: string
+  gemini_timeout_seconds: number
+  gemini_max_retries: number
+  providers: LLMProviderStatusItem[]
+}
+
 export type CampaignStatus = 'draft' | 'active' | 'paused' | 'completed' | 'archived'
 export type SimulatedActionType = 'social_post' | 'email_send' | 'analytics_event'
 export type WorkflowIntent =

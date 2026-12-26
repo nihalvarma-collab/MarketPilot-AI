@@ -16,6 +16,8 @@ import type {
   ContentAssetResponse,
   ContentAssetVersionRequest,
   HealthResponse,
+  LLMProviderName,
+  LLMProvidersStatusResponse,
   LoginRequest,
   MemberAddRequest,
   MemberRoleUpdateRequest,
@@ -37,6 +39,26 @@ import { apiClient, ApiClientError } from './apiClient'
 export const agentsApi = {
   async list(): Promise<AgentCatalogItemResponse[]> {
     const { data } = await apiClient.get<AgentCatalogItemResponse[]>('/api/v1/agents')
+    return data
+  },
+}
+
+export const llmApi = {
+  async status(): Promise<LLMProvidersStatusResponse> {
+    const { data } = await apiClient.get<LLMProvidersStatusResponse>('/api/v1/llm/status')
+    return data
+  },
+  async selectProvider(provider: LLMProviderName): Promise<LLMProvidersStatusResponse> {
+    const { data } = await apiClient.patch<LLMProvidersStatusResponse>('/api/v1/llm/provider', {
+      provider,
+    })
+    return data
+  },
+  async verify(provider?: LLMProviderName): Promise<LLMProvidersStatusResponse> {
+    const { data } = await apiClient.post<LLMProvidersStatusResponse>(
+      '/api/v1/llm/verify',
+      provider ? { provider } : {},
+    )
     return data
   },
 }

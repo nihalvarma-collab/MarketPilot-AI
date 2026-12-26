@@ -248,8 +248,10 @@ export function DashboardPage() {
                       backgroundColor: '#0f172a',
                       border: '1px solid #334155',
                       borderRadius: '0.75rem',
-                      color: '#f8fafc',
+                      color: '#FFFFFF',
                     }}
+                    labelStyle={{ color: '#FFFFFF' }}
+                    itemStyle={{ color: '#FFFFFF' }}
                   />
                   <Bar dataKey="count" radius={[6, 6, 0, 0]}>
                     {campaignStatusData.map((entry) => (
@@ -287,8 +289,10 @@ export function DashboardPage() {
                       backgroundColor: '#0f172a',
                       border: '1px solid #334155',
                       borderRadius: '0.75rem',
-                      color: '#f8fafc',
+                      color: '#FFFFFF',
                     }}
+                    labelStyle={{ color: '#FFFFFF' }}
+                    itemStyle={{ color: '#FFFFFF' }}
                   />
                   <Bar dataKey="count" radius={[6, 6, 0, 0]}>
                     {workflowStatusData.map((entry) => (
