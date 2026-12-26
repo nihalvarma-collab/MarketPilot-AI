@@ -72,7 +72,7 @@ class Settings(BaseSettings):
     checkpoint_pool_max_size: int = Field(default=5, ge=1, le=50)
 
     # Guardrails & execution limits
-    max_agent_steps_per_run: int = Field(default=15, ge=1, le=50)
+    max_agent_steps_per_run: int = Field(default=25, ge=1, le=50)
     max_retries_per_agent: int = Field(default=2, ge=0, le=5)
     max_revision_rounds: int = Field(default=2, ge=0, le=5)
     llm_timeout_seconds: float = Field(default=30.0, gt=0.0, le=120.0)

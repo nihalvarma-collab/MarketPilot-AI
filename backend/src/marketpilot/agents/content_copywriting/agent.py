@@ -34,7 +34,7 @@ class ContentCopywritingAgent(BaseAgent[ContentCopywritingInput, ContentPackage]
             "brief and research report. Never include prohibited claims or publish externally. "
             "Return a JSON object matching ContentPackage."
         )
-        context = (
+        blocks = [
             UntrustedContextBlock(
                 label="business_profile",
                 content=json.dumps(agent_input.business_profile.model_dump(mode="json")),
@@ -43,11 +43,15 @@ class ContentCopywritingAgent(BaseAgent[ContentCopywritingInput, ContentPackage]
                 label="strategy_brief",
                 content=json.dumps(agent_input.strategy_brief.model_dump(mode="json")),
             ),
-            UntrustedContextBlock(
-                label="market_research_summary",
-                content=agent_input.research_report.market_summary,
-            ),
-        )
+        ]
+        if agent_input.research_report is not None:
+            blocks.append(
+                UntrustedContextBlock(
+                    label="market_research_summary",
+                    content=agent_input.research_report.market_summary,
+                )
+            )
+        context = tuple(blocks)
         return LLMRequest(
             prompt_template_id=self.prompt_template_id,
             agent_id=self.agent_id,

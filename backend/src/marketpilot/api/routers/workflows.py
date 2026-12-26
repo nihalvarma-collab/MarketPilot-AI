@@ -113,6 +113,7 @@ async def start_campaign_workflow(
         target_channels=body.target_channels,
         target_audience_hint=body.target_audience_hint,
         include_copywriting=body.include_copywriting,
+        workflow_intent=body.workflow_intent,
         seed_key=body.seed_key,
         idempotency_key=idempotency_key,
         correlation_id=correlation_id,
@@ -141,6 +142,7 @@ async def start_campaign_workflow(
             checkpoint_thread_id=run.checkpoint_thread_id,
             campaign_request=campaign_req,
             include_copywriting=body.include_copywriting,
+            workflow_intent=body.workflow_intent,
             correlation_id=correlation_id,
         )
     return _to_run_response(run)

@@ -7,9 +7,16 @@ import sys
 
 from marketpilot.orchestration import (
     CHECKPOINT_ALLOWED_MSGPACK_MODULES,
+    AnalyticsOptimizationOutput,
+    AudiencePersonaOutput,
+    BrandSafetyReviewOutput,
     CampaignStrategyOutput,
     ContentCopywritingOutput,
+    CreativeDirectionOutput,
+    EmailMarketingOutput,
     MarketResearchOutput,
+    SeoKeywordOutput,
+    SocialMediaOutput,
     build_checkpoint_serde,
 )
 from marketpilot.orchestration.state import WorkflowState
@@ -44,8 +51,15 @@ def test_build_checkpoint_serde_disables_pickle_and_restricts_json_modules() -> 
 def test_workflow_state_uses_concrete_output_subclasses() -> None:
     annotations = WorkflowState.__annotations__
     assert annotations["research_output"] == (MarketResearchOutput | None)
+    assert annotations["audience_output"] == (AudiencePersonaOutput | None)
+    assert annotations["seo_output"] == (SeoKeywordOutput | None)
     assert annotations["strategy_output"] == (CampaignStrategyOutput | None)
     assert annotations["copywriting_output"] == (ContentCopywritingOutput | None)
+    assert annotations["creative_output"] == (CreativeDirectionOutput | None)
+    assert annotations["social_output"] == (SocialMediaOutput | None)
+    assert annotations["email_output"] == (EmailMarketingOutput | None)
+    assert annotations["brand_safety_output"] == (BrandSafetyReviewOutput | None)
+    assert annotations["analytics_output"] == (AnalyticsOptimizationOutput | None)
 
 
 def test_strict_msgpack_round_trip_and_zero_warnings_in_fresh_process() -> None:
@@ -102,6 +116,12 @@ async def main() -> None:
         {
             "workflow_run_id": "run_strict_serde",
             "correlation_id": wf_input.correlation_id,
+            "workflow_intent": None,
+            "planned_agent_sequence": [
+                "market_research",
+                "campaign_strategy",
+                "content_copywriting",
+            ],
             "tenant_context": wf_input.tenant_context,
             "business_profile": wf_input.business_profile,
             "campaign_request": wf_input.campaign_request,
@@ -245,6 +265,133 @@ async def main() -> None:
     gen_enc, gen_bytes = serde.dumps_typed(raw_generic)
     gen_loaded = serde.loads_typed((gen_enc, gen_bytes))
     assert not isinstance(gen_loaded, AgentOutput)
+
+    # Also verify full 10-agent state (FULL_CAMPAIGN + SEO_CONTENT_STRATEGY) round-trips cleanly.
+    from marketpilot.demo import (
+        create_brewnest_seo_mock_fixtures,
+        get_brewnest_seo_campaign_request,
+    )
+    from marketpilot.orchestration import (
+        AnalyticsOptimizationOutput,
+        AudiencePersonaOutput,
+        BrandSafetyReviewOutput,
+        CreativeDirectionOutput,
+        EmailMarketingOutput,
+        SeoKeywordOutput,
+        SocialMediaOutput,
+        WorkflowIntent,
+    )
+    from marketpilot.orchestration.graph import _resolve_agent_sequence
+
+    full_input = WorkflowInput(
+        tenant_context=create_demo_tenant_context(),
+        business_profile=get_brewnest_profile(),
+        campaign_request=get_default_brewnest_campaign_request(),
+        correlation_id="corr_strict_full10",
+        workflow_intent=WorkflowIntent.FULL_CAMPAIGN,
+    )
+    full_state = await orch.get_graph().ainvoke(
+        {
+            "workflow_run_id": "run_strict_full10",
+            "correlation_id": full_input.correlation_id,
+            "workflow_intent": full_input.workflow_intent,
+            "planned_agent_sequence": _resolve_agent_sequence(full_input),
+            "tenant_context": full_input.tenant_context,
+            "business_profile": full_input.business_profile,
+            "campaign_request": full_input.campaign_request,
+            "simulated_metrics": [],
+            "include_copywriting": True,
+            "kill_switch_active": False,
+            "max_retries_per_agent": 2,
+            "max_agent_steps": 25,
+            "status": WorkflowStatus.QUEUED,
+            "is_simulated": True,
+            "step_count": 0,
+            "attempt_counts": {},
+            "research_output": None,
+            "audience_output": None,
+            "seo_output": None,
+            "strategy_output": None,
+            "copywriting_output": None,
+            "creative_output": None,
+            "social_output": None,
+            "email_output": None,
+            "brand_safety_output": None,
+            "analytics_output": None,
+            "pending_retry_node": None,
+            "last_error": None,
+            "warnings": [],
+            "execution_trace": [],
+            "final_output": None,
+        },
+        config={"recursion_limit": 62},
+    )
+    assert isinstance(full_state["audience_output"], AudiencePersonaOutput)
+    assert isinstance(full_state["creative_output"], CreativeDirectionOutput)
+    assert isinstance(full_state["social_output"], SocialMediaOutput)
+    assert isinstance(full_state["email_output"], EmailMarketingOutput)
+    assert isinstance(full_state["brand_safety_output"], BrandSafetyReviewOutput)
+    assert isinstance(full_state["analytics_output"], AnalyticsOptimizationOutput)
+
+    seo_orch = MasterOrchestrator(
+        llm_provider=MockLLMProvider(fixtures=create_brewnest_seo_mock_fixtures()),
+        settings=settings,
+    )
+    seo_input = WorkflowInput(
+        tenant_context=create_demo_tenant_context(),
+        business_profile=get_brewnest_profile(),
+        campaign_request=get_brewnest_seo_campaign_request(),
+        correlation_id="corr_strict_seo",
+        workflow_intent=WorkflowIntent.SEO_CONTENT_STRATEGY,
+    )
+    seo_state = await seo_orch.get_graph().ainvoke(
+        {
+            "workflow_run_id": "run_strict_seo",
+            "correlation_id": seo_input.correlation_id,
+            "workflow_intent": seo_input.workflow_intent,
+            "planned_agent_sequence": _resolve_agent_sequence(seo_input),
+            "tenant_context": seo_input.tenant_context,
+            "business_profile": seo_input.business_profile,
+            "campaign_request": seo_input.campaign_request,
+            "simulated_metrics": [],
+            "include_copywriting": True,
+            "kill_switch_active": False,
+            "max_retries_per_agent": 2,
+            "max_agent_steps": 25,
+            "status": WorkflowStatus.QUEUED,
+            "is_simulated": True,
+            "step_count": 0,
+            "attempt_counts": {},
+            "research_output": None,
+            "audience_output": None,
+            "seo_output": None,
+            "strategy_output": None,
+            "copywriting_output": None,
+            "creative_output": None,
+            "social_output": None,
+            "email_output": None,
+            "brand_safety_output": None,
+            "analytics_output": None,
+            "pending_retry_node": None,
+            "last_error": None,
+            "warnings": [],
+            "execution_trace": [],
+            "final_output": None,
+        },
+        config={"recursion_limit": 62},
+    )
+    assert isinstance(seo_state["seo_output"], SeoKeywordOutput)
+
+    for state_obj in (full_state, seo_state):
+        with warnings.catch_warnings(record=True) as extra_caught:
+            warnings.simplefilter("always")
+            enc, data = serde.dumps_typed(state_obj)
+            assert enc == "msgpack"
+            assert b"__main__" not in data
+            assert b"AgentOutput[" not in data
+            loaded = serde.loads_typed((enc, data))
+        assert extra_caught == []
+        assert loaded == state_obj
 
     print("STRICT_SERDE_OK")
 

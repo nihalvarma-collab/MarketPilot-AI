@@ -97,6 +97,7 @@ class ApprovalGraphState(TypedDict, total=False):
     global_kill_switch: bool
     workspace_kill_switch: bool
     approval_record: ApprovalRecord | None
+    decided_at: str | None
     status: ApprovalFlowStatus
     decision_notes: str
     executed_record: SimulatedActionRecord | None
@@ -260,6 +261,7 @@ class ApprovalWorkflowStub:
         return {
             "status": "awaiting_approval",
             "approval_record": approval_record,
+            "decided_at": decided_at.isoformat(),
             "decision_notes": decision.notes,
             "error_code": None,
             "error_message": None,
@@ -284,12 +286,18 @@ class ApprovalWorkflowStub:
             workspace_kill_switch=state.get("workspace_kill_switch", False),
             approval=approval_record,
         )
+        eval_now = (
+            datetime.fromisoformat(state["decided_at"])
+            if state.get("decided_at")
+            else None
+        )
         try:
             record = self._sink.execute_approved_action(
                 action_type=state["action_type"],
                 request=request,
                 approval=approval_record,
                 idempotency_key=state.get("idempotency_key"),
+                now=eval_now,
             )
         except MarketPilotError as exc:
             return {

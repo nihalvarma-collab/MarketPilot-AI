@@ -7,15 +7,17 @@ from uuid import UUID, uuid4
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from marketpilot.agents import build_default_registry
 from marketpilot.core.errors import (
     ApprovalPayloadMismatchError,
     ApprovalRequiredError,
+    AuthorizationError,
     ConflictError,
     KillSwitchActiveError,
     NotFoundError,
     ValidationFailureError,
 )
-from marketpilot.core.tenant import Permission, TenantContext
+from marketpilot.core.tenant import Permission, TenantContext, WorkspaceMode
 from marketpilot.db.models.assets_governance import Approval
 from marketpilot.db.repositories import (
     ApprovalRepository,
@@ -31,7 +33,7 @@ from marketpilot.orchestration import (
     build_tenant_thread_id,
     validate_tenant_thread_id,
 )
-from marketpilot.tools.policy import compute_payload_sha256
+from marketpilot.tools.policy import build_default_tool_policy_engine, compute_payload_sha256
 from marketpilot.tools.simulated_sink import SimulatedActionType, SimulatedExecutionSink
 
 
@@ -69,6 +71,25 @@ async def create_approval_request(
         raise KillSwitchActiveError(
             "Cannot request approval while workspace kill switch is active.",
             details={"scope": "workspace"},
+        )
+
+    # Fail closed before pausing: verify tool exists, is Demo-safe, and allowed for agent.
+    registry = build_default_registry()
+    policy_engine = build_default_tool_policy_engine(registry=registry)
+    tool_def = policy_engine.get_tool(tool_name)
+    if tenant.workspace_mode == WorkspaceMode.DEMO and (
+        tool_def.is_external_side_effect or not tool_def.demo_allowed
+    ):
+        raise AuthorizationError(
+            f"Real external tool '{tool_name}' is blocked in Demo Mode.",
+            code="EXTERNAL_ACTION_BLOCKED_IN_DEMO",
+            details={"tool_name": tool_name},
+        )
+    if not registry.is_tool_allowed(agent_id, tool_name):
+        raise AuthorizationError(
+            f"Agent '{agent_id}' is not allowed to request tool '{tool_name}'.",
+            code="TOOL_NOT_ALLOWED_FOR_AGENT",
+            details={"agent_id": agent_id, "tool_name": tool_name},
         )
 
     asset_repo = ContentAssetRepository(session, tenant)
@@ -301,10 +322,15 @@ async def decide_approval(
             else:
                 await asset_repo.transition_status(asset.id, new_status="rejected")
 
-    await wf_repo.record_approval_outcome(
+    remaining_pending = await approval_repo.list_for_workflow(
         approval.workflow_run_id,
-        status="completed" if decision == "approved" else "cancelled",
+        status="pending",
     )
+    if not remaining_pending:
+        await wf_repo.record_approval_outcome(
+            approval.workflow_run_id,
+            status="completed" if decision == "approved" else "cancelled",
+        )
     await audit_repo.append(
         actor_type="user",
         actor_id=str(tenant.user_id),

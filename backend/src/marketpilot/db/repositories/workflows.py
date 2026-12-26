@@ -92,6 +92,16 @@ class WorkflowRunRepository(TenantScopedRepository):
         result = await self._session.execute(stmt)
         return result.scalar_one_or_none()
 
+    async def get_by_idempotency_key(self, idempotency_key: str) -> WorkflowRun | None:
+        """Lookup a workflow run by workspace-unique idempotency_key in O(1)."""
+        self.tenant.require_permission(Permission.READ_WORKSPACE)
+        stmt = select(WorkflowRun).where(
+            WorkflowRun.idempotency_key == idempotency_key,
+            *self._scope_filters(WorkflowRun),
+        )
+        result = await self._session.execute(stmt)
+        return result.scalar_one_or_none()
+
     async def list_runs(
         self,
         *,

@@ -110,6 +110,23 @@ class ApprovalRepository(TenantScopedRepository):
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
 
+    async def list_for_workflow(
+        self,
+        workflow_run_id: UUID,
+        *,
+        status: str | None = None,
+    ) -> list[Approval]:
+        """List tenant-scoped approvals belonging to a single workflow run."""
+        self.tenant.require_permission(Permission.READ_WORKSPACE)
+        stmt = select(Approval).where(
+            Approval.workflow_run_id == workflow_run_id,
+            *self._scope_filters(Approval),
+        )
+        if status is not None:
+            stmt = stmt.where(Approval.status == status)
+        result = await self._session.execute(stmt)
+        return list(result.scalars().all())
+
     async def decide(
         self,
         *,

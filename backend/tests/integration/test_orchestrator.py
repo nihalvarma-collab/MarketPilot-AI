@@ -21,6 +21,7 @@ from marketpilot.llm import LLMProvider, LLMRequest, MockFailureMode, MockLLMPro
 from marketpilot.orchestration import (
     MasterOrchestrator,
     WorkflowInput,
+    WorkflowIntent,
     WorkflowState,
     WorkflowStatus,
 )
@@ -70,8 +71,15 @@ def test_workflow_state_and_compiled_graph_nodes() -> None:
     assert {
         "intake",
         "market_research",
+        "audience_persona",
+        "seo_keyword",
         "campaign_strategy",
         "content_copywriting",
+        "creative_direction",
+        "social_media",
+        "email_marketing",
+        "brand_safety",
+        "analytics_optimization",
         "finalize_success",
         "finalize_failure",
     }.issubset(node_names)
@@ -358,3 +366,134 @@ async def test_orchestrator_logs_structured_json_without_secrets() -> None:
     parsed_lines = [json.loads(line) for line in raw_logs.strip().splitlines()]
     assert len(parsed_lines) >= 4
     assert all(line.get("correlation_id") == "corr_log_check" for line in parsed_lines)
+
+
+async def test_all_five_deterministic_workflow_intents() -> None:
+    from marketpilot.demo import (
+        create_brewnest_seo_mock_fixtures,
+        get_brewnest_seo_campaign_request,
+    )
+
+    settings = Settings(_env_file=None, llm_provider="mock", demo_mode=True)
+    wf_a_orch = MasterOrchestrator(
+        llm_provider=MockLLMProvider(fixtures=create_brewnest_mock_fixtures()),
+        settings=settings,
+    )
+    wf_b_orch = MasterOrchestrator(
+        llm_provider=MockLLMProvider(fixtures=create_brewnest_seo_mock_fixtures()),
+        settings=settings,
+    )
+
+    # A. FULL_CAMPAIGN (9 agents)
+    full_res = await wf_a_orch.run(
+        WorkflowInput(
+            tenant_context=create_demo_tenant_context(),
+            business_profile=get_brewnest_profile(),
+            campaign_request=get_default_brewnest_campaign_request(),
+            correlation_id="corr_full_10",
+            workflow_intent=WorkflowIntent.FULL_CAMPAIGN,
+        )
+    )
+    assert full_res.status == WorkflowStatus.COMPLETED
+    assert [s.node_name for s in full_res.execution_trace] == [
+        "intake",
+        "market_research",
+        "audience_persona",
+        "campaign_strategy",
+        "content_copywriting",
+        "creative_direction",
+        "social_media",
+        "email_marketing",
+        "brand_safety",
+        "analytics_optimization",
+    ]
+    assert full_res.requires_approval is True
+    assert full_res.brand_safety_report is not None
+    assert full_res.brand_safety_report.decision == "pass"
+    assert full_res.analytics_report is not None
+    assert full_res.analytics_report.data_origin == "simulated_demo"
+
+    # B. SEO_CONTENT_STRATEGY ($3,000 separate fixture)
+    seo_res = await wf_b_orch.run(
+        WorkflowInput(
+            tenant_context=create_demo_tenant_context(),
+            business_profile=get_brewnest_profile(),
+            campaign_request=get_brewnest_seo_campaign_request(),
+            correlation_id="corr_seo_dag",
+            workflow_intent=WorkflowIntent.SEO_CONTENT_STRATEGY,
+        )
+    )
+    assert seo_res.status == WorkflowStatus.COMPLETED
+    assert [s.node_name for s in seo_res.execution_trace] == [
+        "intake",
+        "market_research",
+        "audience_persona",
+        "seo_keyword",
+        "campaign_strategy",
+        "content_copywriting",
+        "brand_safety",
+    ]
+    assert seo_res.seo_plan is not None
+    assert seo_res.strategy_brief is not None
+    assert (
+        sum((c.allocated_budget_usd for c in seo_res.strategy_brief.channel_plan), Decimal("0"))
+        == Decimal("3000.00")
+    )
+
+    # C. STRATEGY_ONLY
+    strat_res = await wf_a_orch.run(
+        WorkflowInput(
+            tenant_context=create_demo_tenant_context(),
+            business_profile=get_brewnest_profile(),
+            campaign_request=get_default_brewnest_campaign_request(),
+            correlation_id="corr_strat_only",
+            workflow_intent=WorkflowIntent.STRATEGY_ONLY,
+        )
+    )
+    assert strat_res.status == WorkflowStatus.COMPLETED
+    assert [s.node_name for s in strat_res.execution_trace] == [
+        "intake",
+        "market_research",
+        "campaign_strategy",
+    ]
+
+    # D. CHANNEL_PREPARATION (starts at campaign_strategy without market_research)
+    chan_res = await wf_a_orch.run(
+        WorkflowInput(
+            tenant_context=create_demo_tenant_context(),
+            business_profile=get_brewnest_profile(),
+            campaign_request=get_default_brewnest_campaign_request(),
+            correlation_id="corr_chan_prep",
+            workflow_intent=WorkflowIntent.CHANNEL_PREPARATION,
+        )
+    )
+    assert chan_res.status == WorkflowStatus.COMPLETED
+    assert [s.node_name for s in chan_res.execution_trace] == [
+        "intake",
+        "campaign_strategy",
+        "content_copywriting",
+        "social_media",
+        "email_marketing",
+        "creative_direction",
+        "brand_safety",
+    ]
+    assert chan_res.research_report is None
+    assert chan_res.requires_approval is True
+
+    # E. ANALYTICS_REVIEW
+    an_res = await wf_a_orch.run(
+        WorkflowInput(
+            tenant_context=create_demo_tenant_context(),
+            business_profile=get_brewnest_profile(),
+            campaign_request=get_default_brewnest_campaign_request(),
+            correlation_id="corr_an_rev",
+            workflow_intent=WorkflowIntent.ANALYTICS_REVIEW,
+        )
+    )
+    assert an_res.status == WorkflowStatus.COMPLETED
+    assert [s.node_name for s in an_res.execution_trace] == [
+        "intake",
+        "analytics_optimization",
+    ]
+    assert an_res.analytics_report is not None
+    assert an_res.requires_approval is False

@@ -14,7 +14,7 @@ class ContentCopywritingInput(BaseModel):
 
     business_profile: BusinessProfileInput
     campaign_request: CampaignRequest
-    research_report: MarketResearchReport
+    research_report: MarketResearchReport | None = None
     strategy_brief: CampaignStrategyBrief
 
 

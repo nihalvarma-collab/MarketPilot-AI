@@ -70,7 +70,7 @@ def test_workflow_202_background_execution_outputs_versioning_and_kill_switch() 
             json={
                 "name": "Cold Brew Launch",
                 "objective": "Launch 4-week cold brew starter kit campaign",
-                "budget_cap_usd": "5000.00",
+                "budget_cap_usd": "500.00",
             },
         )
         camp_id = camp.json()["id"]
@@ -81,7 +81,7 @@ def test_workflow_202_background_execution_outputs_versioning_and_kill_switch() 
             headers={**hdr, "Idempotency-Key": "wf-idem-01"},
             json={
                 "campaign_goal": "Launch BrewNest Cold Brew Starter Kit for remote workers",
-                "budget_usd": "5000.00",
+                "budget_usd": "500.00",
                 "duration_weeks": 4,
                 "include_copywriting": True,
                 "seed_key": BREWNEST_SEED_KEY,
@@ -98,7 +98,7 @@ def test_workflow_202_background_execution_outputs_versioning_and_kill_switch() 
             headers={**hdr, "Idempotency-Key": "wf-idem-01"},
             json={
                 "campaign_goal": "Launch BrewNest Cold Brew Starter Kit for remote workers",
-                "budget_usd": "5000.00",
+                "budget_usd": "500.00",
                 "duration_weeks": 4,
                 "include_copywriting": True,
                 "seed_key": BREWNEST_SEED_KEY,
@@ -117,21 +117,27 @@ def test_workflow_202_background_execution_outputs_versioning_and_kill_switch() 
             headers=hdr,
         )
         assert agent_runs.status_code == 200
-        assert len(agent_runs.json()) == 3
+        assert len(agent_runs.json()) == 9
 
         outputs = client.get(
             f"/api/v1/workspaces/{ws_id}/workflows/{run_id}/outputs",
             headers=hdr,
         )
         assert outputs.status_code == 200
-        assert len(outputs.json()) == 3
+        assert len(outputs.json()) == 9
+        strategy_out = next(
+            o for o in outputs.json() if o["schema_version"] == "campaign_strategy_v1"
+        )
+        strategy_plan = strategy_out["payload_json"]["channel_plan"]
+        assert sum(float(item["allocated_budget_usd"]) for item in strategy_plan) == 500.0
 
         assets = client.get(
             f"/api/v1/workspaces/{ws_id}/campaigns/{camp_id}/assets",
             headers=hdr,
         )
         assert assets.status_code == 200
-        assert len(assets.json()) == 3
+        # 3 copy + 2 creative + 2 social + 3 email = 10 draft assets
+        assert len(assets.json()) == 10
         first_asset = assets.json()[0]
         assert first_asset["status"] == "draft"
         assert first_asset["version"] == 1
@@ -195,14 +201,14 @@ def test_approval_security_idempotency_rejection_and_crash_recovery() -> None:
         camp_id = client.post(
             f"/api/v1/workspaces/{ws_id}/campaigns",
             headers=hdr_marketer,
-            json={"name": "Appr Camp", "objective": "Test approvals", "budget_cap_usd": "5000.00"},
+            json={"name": "Appr Camp", "objective": "Test approvals", "budget_cap_usd": "500.00"},
         ).json()["id"]
         wf_id = client.post(
             f"/api/v1/workspaces/{ws_id}/campaigns/{camp_id}/workflows",
             headers=hdr_marketer,
             json={
                 "campaign_goal": "Launch BrewNest approval workflow",
-                "budget_usd": "5000.00",
+                "budget_usd": "500.00",
                 "seed_key": BREWNEST_SEED_KEY,
             },
         ).json()["id"]
@@ -524,3 +530,90 @@ def test_concurrent_approval_decisions_serialize_and_prevent_duplicates() -> Non
     assert sorted(str(o) for o in outcomes) == ["APPROVAL_NOT_PENDING", "executed_simulated"]
     assert len(sink.list_records()) == 1
     assert sink.list_records()[0].external_network_called is False
+
+
+def test_agents_catalog_endpoint_and_workflow_b_seo_merged_fixtures() -> None:
+    from marketpilot.demo import BREWNEST_SEO_SEED_KEY
+
+    db = InMemoryDatabase()
+    saver = create_in_memory_checkpointer()
+    sink = SimulatedExecutionSink()
+    settings = Settings(
+        _env_file=None,
+        secret_key=STRONG_SECRET,
+        cookie_secure=False,
+    )
+    # Uses default merged fixtures (Workflow A $500 + Workflow B $3,000)
+    app = create_app(
+        settings,
+        enable_db_lifespan=False,
+        session_factory_override=db.session_factory,  # type: ignore[arg-type]
+        checkpointer_override=saver,
+        sink_override=sink,
+    )
+    with TestClient(app) as client:
+        assert client.get("/api/v1/agents").status_code == 401
+
+        owner = _register(client, "catalog-owner@example.com", "Catalog Org")
+        ws_id = owner["workspace_id"]
+        hdr = {"Authorization": f"Bearer {owner['token']['access_token']}"}
+
+        catalog = client.get("/api/v1/agents", headers=hdr)
+        assert catalog.status_code == 200
+        items = catalog.json()
+        assert len(items) == 10
+        assert all(item["status"] == "active" for item in items)
+
+        camp_id = client.post(
+            f"/api/v1/workspaces/{ws_id}/campaigns",
+            headers=hdr,
+            json={
+                "name": "SEO 90-Day Hub",
+                "objective": "Grow organic traffic for home brewing guides",
+                "budget_cap_usd": "3000.00",
+            },
+        ).json()["id"]
+
+        seo_run = client.post(
+            f"/api/v1/workspaces/{ws_id}/campaigns/{camp_id}/workflows",
+            headers={**hdr, "Idempotency-Key": "seo-wf-01"},
+            json={
+                "campaign_goal": "Build a 90-day SEO content strategy for BrewNest Coffee",
+                "budget_usd": "3000.00",
+                "duration_weeks": 12,
+                "workflow_intent": "seo_content_strategy",
+                "seed_key": BREWNEST_SEO_SEED_KEY,
+            },
+        )
+        assert seo_run.status_code == 202, seo_run.text
+        run_id = seo_run.json()["id"]
+
+        polled = client.get(f"/api/v1/workspaces/{ws_id}/workflows/{run_id}", headers=hdr)
+        assert polled.json()["status"] == "completed"
+        outputs = client.get(
+            f"/api/v1/workspaces/{ws_id}/workflows/{run_id}/outputs",
+            headers=hdr,
+        ).json()
+        assert len(outputs) == 6
+        assert any(o["schema_version"] == "seo_keyword_v1" for o in outputs)
+
+        # Mixing $500 budget with $3,000 SEO fixture must STILL fail deterministically.
+        bad_mix = client.post(
+            f"/api/v1/workspaces/{ws_id}/campaigns/{camp_id}/workflows",
+            headers={**hdr, "Idempotency-Key": "seo-bad-mix"},
+            json={
+                "campaign_goal": "Build a 90-day SEO content strategy",
+                "budget_usd": "500.00",
+                "duration_weeks": 12,
+                "workflow_intent": "seo_content_strategy",
+                "seed_key": BREWNEST_SEO_SEED_KEY,
+            },
+        )
+        bad_id = bad_mix.json()["id"]
+        bad_polled = client.get(
+            f"/api/v1/workspaces/{ws_id}/workflows/{bad_id}",
+            headers=hdr,
+        ).json()
+        assert bad_polled["status"] == "failed"
+        assert bad_polled["error_code"] == "BUDGET_TOTAL_MISMATCH"
+        assert sink.list_records() == ()

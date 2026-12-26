@@ -6,6 +6,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from marketpilot.orchestration.planner import WorkflowIntent
+
 
 class WorkflowStartRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -16,6 +18,7 @@ class WorkflowStartRequest(BaseModel):
     target_channels: tuple[str, ...] = ("instagram", "email", "blog_seo", "paid_search_sim")
     target_audience_hint: str = Field(default="", max_length=300)
     include_copywriting: bool = True
+    workflow_intent: WorkflowIntent | None = None
     seed_key: str | None = Field(default=None, max_length=128)
 
 

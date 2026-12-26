@@ -1,7 +1,7 @@
 """Workflow B (SEO & Content Strategy) mock fixtures for BrewNest Coffee.
 
-Note: These are Demo Mode fixtures only. Per the approved Phase 1 roadmap,
-the SEO & Keyword Agent itself is NOT implemented here (planned for Phase 8A).
+All search volumes, clusters, and metrics in this module are fictional Demo Mode
+fixtures created strictly for offline testing and demonstration ($3,000.00 budget).
 """
 
 from decimal import Decimal
@@ -104,8 +104,23 @@ def get_brewnest_seo_keyword_fixture() -> WorkflowBSeoKeywordFixture:
 
 
 def create_brewnest_seo_mock_fixtures() -> dict[FixtureKey, FixtureValue]:
-    """Return Workflow B mock fixtures compatible with the 3 active Phase 3 agents."""
+    """Return Workflow B mock fixtures for all 10 agents ($3,000.00 SEO budget)."""
     seo_fixture = get_brewnest_seo_keyword_fixture()
+    seo_plan_payload = {
+        "primary_keywords": [c.primary_keyword for c in seo_fixture.clusters],
+        "secondary_keywords": [
+            kw for c in seo_fixture.clusters for kw in c.secondary_keywords
+        ],
+        "keyword_clusters": [c.model_dump(mode="json") for c in seo_fixture.clusters],
+        "search_intent": {c.primary_keyword: c.search_intent for c in seo_fixture.clusters},
+        "pillar_topics": [seo_fixture.pillar_topic],
+        "cluster_topics": [c.cluster_name for c in seo_fixture.clusters],
+        "meta_titles": [c.target_page_title for c in seo_fixture.clusters],
+        "meta_descriptions": [c.meta_description for c in seo_fixture.clusters],
+        "internal_linking": list(seo_fixture.internal_link_notes),
+        "data_origin": "simulated_demo",
+        "disclaimer": seo_fixture.disclaimer,
+    }
     return {
         ("market_research", "market_research_v1", BREWNEST_SEO_SEED_KEY): {
             "market_summary": (
@@ -137,10 +152,31 @@ def create_brewnest_seo_mock_fixtures() -> dict[FixtureKey, FixtureValue]:
             ),
             "data_origin": "simulated_demo",
         },
-        # Fixture payload stored under planned agent key (SEO agent itself is Phase 8A).
-        ("seo_keyword", "seo_keyword_v1", BREWNEST_SEO_SEED_KEY): seo_fixture.model_dump(
-            mode="json"
-        ),
+        ("audience_persona", "audience_persona_v1", BREWNEST_SEO_SEED_KEY): {
+            "personas": [
+                {
+                    "persona_id": "bn_seo_persona_01",
+                    "name": "Sam — Curious Home Brewer (fictional)",
+                    "role_or_lifestyle": "Searches beginner brewing ratios before buying gear",
+                    "demographics": "Age 25-40, coffee drinker exploring home cold brew",
+                    "goals": ["Master a repeatable home cold brew ratio without bitter taste."],
+                    "pain_points": ["Conflicting ratio advice across random blog posts."],
+                    "buying_objections": ["Unsure if starter kit beats basic jar setup."],
+                    "messaging_angles": ["Clear, tested step-by-step checklists."],
+                    "preferred_channels": ["blog_seo", "email", "instagram"],
+                    "campaign_fit_note": "High fit for evergreen pillar and cluster guides.",
+                }
+            ],
+            "primary_segment": "Beginner home brewers searching for simple cold-brew guides.",
+            "demographics": ["Ages 25-40 (simulated ICP)"],
+            "customer_goals": ["Reliable homemade iced coffee without barista jargon."],
+            "pain_points": ["Overwhelming brewing charts and inconsistent grind tips."],
+            "buying_objections": ["Uncertain whether starter kits justify the upfront spend."],
+            "messaging_angles": ["One clear guide from bean ratio to fridge storage."],
+            "channel_preferences": ["blog_seo", "email", "instagram"],
+            "data_origin": "simulated_demo",
+        },
+        ("seo_keyword", "seo_keyword_v1", BREWNEST_SEO_SEED_KEY): seo_plan_payload,
         ("campaign_strategy", "campaign_strategy_v1", BREWNEST_SEO_SEED_KEY): {
             "campaign_name": "BrewNest 90-Day Home Brewing SEO Plan (Simulated)",
             "objective": (
@@ -227,5 +263,185 @@ def create_brewnest_seo_mock_fixtures() -> dict[FixtureKey, FixtureValue]:
                 "Clear, warm, educational tone aligned with BrewNest brand guidelines; "
                 "contains zero prohibited claims."
             ),
+        },
+        ("creative_direction", "creative_direction_v1", BREWNEST_SEO_SEED_KEY): {
+            "concepts": [
+                {
+                    "concept_id": "bn_seo_cr_01",
+                    "title": "Cold Brew Ratio Card Series",
+                    "channel": "blog_seo",
+                    "visual_direction": "Clean editorial infographic showing 1:4 vs 1:8 ratios.",
+                    "composition_note": "Modular cards reusable in blog embeds and Instagram.",
+                    "image_prompt": (
+                        "Clean minimalist editorial illustration of glass coffee carafe ratio "
+                        "levels on warm cream backdrop, flat vector style, no text overlays."
+                    ),
+                }
+            ],
+            "creative_rationale": "Visual ratio aids lower friction for beginner readers.",
+            "visual_guidelines": ["Maintain warm neutral cream and espresso accents."],
+            "color_palette": ["#2C1E16 Espresso", "#F5EFE6 Cream", "#6E8898 Slate Blue"],
+            "typography_guidance": ["Readable monospace ratios paired with crisp sans headers."],
+            "image_prompts": ["Minimalist cold brew ratio infographic illustration, warm cream."],
+            "composition_notes": ["Leave padding for blog captions and alt-text clarity."],
+            "asset_requirements": [
+                {
+                    "asset_type": "blog_header_diagram",
+                    "dimensions_or_ratio": "1200x630",
+                    "channel": "blog_seo",
+                    "notes": "Text brief only — no image generation executed.",
+                }
+            ],
+            "is_simulated": True,
+        },
+        ("social_media", "social_media_v1", BREWNEST_SEO_SEED_KEY): {
+            "platform": "instagram",
+            "posts": [
+                {
+                    "post_id": "bn_seo_soc_01",
+                    "platform": "instagram",
+                    "content_type": "carousel_summary",
+                    "caption": (
+                        "Save this simple 1:4 concentrate vs 1:8 ready-to-pour cold brew guide "
+                        "for your next weekend coffee batch."
+                    ),
+                    "hashtags": ["#ColdBrewGuide", "#HomeBrewing", "#BrewNestCoffee"],
+                    "schedule_note": "Week 3 Wed 9:00 AM (draft schedule only).",
+                    "cta": "Read the Full Ratio Guide",
+                    "requires_approval": True,
+                }
+            ],
+            "captions": ["Simple cold brew ratio carousel pointing to the pillar guide."],
+            "hashtags": ["#ColdBrewGuide", "#HomeBrewing"],
+            "content_type": "seo_amplification_post",
+            "schedule_notes": ["Week 3: Amplify pillar article after editorial review."],
+            "campaign_alignment": "Drives social readers back to the $3,000 SEO content hub.",
+            "simulated_action_payloads": [
+                {
+                    "tool_name": "sim_publish_social",
+                    "action_type": "social_post",
+                    "post_id": "bn_seo_soc_01",
+                    "platform": "instagram",
+                    "caption": "Save this simple cold brew ratio guide for your next batch.",
+                    "hashtags": ["#ColdBrewGuide", "#HomeBrewing"],
+                    "is_simulated": True,
+                }
+            ],
+            "is_simulated": True,
+        },
+        ("email_marketing", "email_marketing_v1", BREWNEST_SEO_SEED_KEY): {
+            "email_sequences": [
+                {
+                    "email_id": "bn_seo_em_01",
+                    "sequence_type": "promotional",
+                    "audience_segment": "Home brewing newsletter subscribers",
+                    "subject_line": "New guide: smooth cold brew ratios without guesswork",
+                    "preview_text": "1:4 concentrate vs 1:8 ready-to-pour explained simply.",
+                    "email_body": (
+                        "Our new beginner brewing guide breaks down grind size, steep times, "
+                        "and fridge storage in five easy minutes."
+                    ),
+                    "cta": "Read the Cold Brew Guide",
+                    "send_day_offset": 0,
+                    "variants": [],
+                    "requires_approval": True,
+                }
+            ],
+            "audience_segments": ["Home brewing newsletter subscribers"],
+            "subject_lines": ["New guide: smooth cold brew ratios without guesswork"],
+            "preview_text": ["1:4 concentrate vs 1:8 ready-to-pour explained simply."],
+            "email_body": ["Editorial newsletter promoting the Cold Brew Basics pillar guide."],
+            "variants": [],
+            "send_cadence": ["Day 0: Pillar guide announcement"],
+            "simulated_action_payloads": [
+                {
+                    "tool_name": "sim_send_email",
+                    "action_type": "email_send",
+                    "email_id": "bn_seo_em_01",
+                    "audience_segment": "Home brewing newsletter subscribers",
+                    "subject_line": "New guide: smooth cold brew ratios without guesswork",
+                    "preview_text": "1:4 concentrate vs 1:8 ready-to-pour explained simply.",
+                    "is_simulated": True,
+                }
+            ],
+            "is_simulated": True,
+        },
+        ("brand_safety", "brand_safety_v1", BREWNEST_SEO_SEED_KEY): {
+            "decision": "pass",
+            "findings": [],
+            "deterministic_risk_flags": [],
+            "unsupported_claims": [],
+            "content_sources_reviewed": [],
+            "reviewer_summary": (
+                "Simulated review confirms educational SEO drafts follow BrewNest voice; "
+                "deterministic prohibited-claim check runs outside prompt."
+            ),
+        },
+        ("analytics_optimization", "analytics_optimization_v1", BREWNEST_SEO_SEED_KEY): {
+            "kpi_summaries": [
+                {
+                    "metric": "Organic Guide Sessions (simulated)",
+                    "target_value": "4,500 sessions / quarter",
+                    "actual_value": "4,120 sessions (simulated)",
+                    "status": "on_track",
+                    "note": "Simulated 90-day projection for editorial planning.",
+                }
+            ],
+            "channel_performance": [
+                {
+                    "channel": "blog_seo",
+                    "impressions": 42000,
+                    "clicks": 4120,
+                    "conversions": 132,
+                    "ctr_percent": "9.81",
+                    "conversion_rate_percent": "3.20",
+                    "spend_usd": "1950.00",
+                    "revenue_usd": "5280.00",
+                    "roas": "2.71",
+                    "status": "strong",
+                },
+                {
+                    "channel": "email",
+                    "impressions": 9000,
+                    "clicks": 720,
+                    "conversions": 44,
+                    "ctr_percent": "8.00",
+                    "conversion_rate_percent": "6.11",
+                    "spend_usd": "600.00",
+                    "revenue_usd": "1760.00",
+                    "roas": "2.93",
+                    "status": "strong",
+                },
+                {
+                    "channel": "instagram",
+                    "impressions": 16000,
+                    "clicks": 480,
+                    "conversions": 15,
+                    "ctr_percent": "3.00",
+                    "conversion_rate_percent": "3.13",
+                    "spend_usd": "450.00",
+                    "revenue_usd": "600.00",
+                    "roas": "1.33",
+                    "status": "underperforming",
+                },
+            ],
+            "performance_insights": [
+                "[SIMULATED DEMO DATA] Editorial spend sums to $3,000.00 "
+                "(separate from $500 launch)."
+            ],
+            "underperforming_channels": ["instagram"],
+            "optimization_recommendations": [
+                "Expand internal links from ratio guide to Starter Kit checklist."
+            ],
+            "experiments": [
+                {
+                    "experiment_id": "bn_seo_exp_01",
+                    "channel": "blog_seo",
+                    "hypothesis": "Adding a quick ratio summary box improves guide-to-kit CTR.",
+                    "metric_to_watch": "guide_to_kit_ctr",
+                    "duration_days": 30,
+                }
+            ],
+            "data_origin": "simulated_demo",
         },
     }

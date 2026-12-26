@@ -4,8 +4,10 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from marketpilot.agents.audience_persona.schemas import AudiencePersonaReport
 from marketpilot.agents.base import BusinessProfileInput, CampaignRequest
 from marketpilot.agents.market_research.schemas import MarketResearchReport
+from marketpilot.agents.seo_keyword.schemas import SeoKeywordPlan
 
 
 class CampaignStrategyInput(BaseModel):
@@ -15,7 +17,9 @@ class CampaignStrategyInput(BaseModel):
 
     business_profile: BusinessProfileInput
     campaign_request: CampaignRequest
-    research_report: MarketResearchReport
+    research_report: MarketResearchReport | None = None
+    audience_report: AudiencePersonaReport | None = None
+    seo_plan: SeoKeywordPlan | None = None
 
 
 class ChannelAllocation(BaseModel):

@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from marketpilot.api.error_handlers import register_error_handlers
 from marketpilot.api.middleware import CorrelationAndSecurityMiddleware
 from marketpilot.api.routers import (
+    agents,
     approvals,
     assets,
     audit,
@@ -26,12 +27,27 @@ from marketpilot.api.routers import (
 from marketpilot.auth.rate_limit import SlidingWindowRateLimiter
 from marketpilot.core.config import Settings, get_settings
 from marketpilot.core.db_guard import resolve_guarded_database_url
+from marketpilot.core.errors import ConfigurationError
 from marketpilot.core.logging import configure_logging
 from marketpilot.db.session import create_async_engine_from_settings, create_session_factory
-from marketpilot.demo import create_brewnest_mock_fixtures
+from marketpilot.demo import create_brewnest_mock_fixtures, create_brewnest_seo_mock_fixtures
 from marketpilot.llm import LLMProvider, create_llm_provider
+from marketpilot.llm.mock_provider import FixtureKey, FixtureValue
 from marketpilot.orchestration import open_async_postgres_checkpointer_pool
 from marketpilot.tools.simulated_sink import SimulatedExecutionSink
+
+
+def _merge_default_mock_fixtures() -> dict[FixtureKey, FixtureValue]:
+    """Combine Workflow A ($500) and Workflow B ($3,000) fixtures without key collisions."""
+    merged: dict[FixtureKey, FixtureValue] = dict(create_brewnest_mock_fixtures())
+    for key, value in create_brewnest_seo_mock_fixtures().items():
+        if key in merged:
+            raise ConfigurationError(
+                f"Duplicate mock fixture key detected: {key!r}.",
+                code="MOCK_FIXTURE_KEY_COLLISION",
+            )
+        merged[key] = value
+    return merged
 
 
 def create_app(
@@ -64,7 +80,7 @@ def create_app(
             if llm_provider_override is not None
             else create_llm_provider(
                 resolved_settings,
-                mock_fixtures=create_brewnest_mock_fixtures(),
+                mock_fixtures=_merge_default_mock_fixtures(),
             )
         )
         app.state.engine = None
@@ -112,6 +128,7 @@ def create_app(
 
     app.include_router(health.router)
     app.include_router(auth.router)
+    app.include_router(agents.router)
     app.include_router(organizations.router)
     app.include_router(workspaces.router)
     app.include_router(profiles.router)

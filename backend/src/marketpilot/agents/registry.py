@@ -1,13 +1,20 @@
-"""Central registry of all 10 MarketPilot AI agents (3 active, 7 planned)."""
+"""Central registry of all 10 MarketPilot AI agents (10 active, 0 planned)."""
 
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from marketpilot.agents.analytics_optimization import AnalyticsOptimizationAgent
+from marketpilot.agents.audience_persona import AudiencePersonaAgent
 from marketpilot.agents.base import BaseAgent
+from marketpilot.agents.brand_safety import BrandSafetyAgent
 from marketpilot.agents.campaign_strategy import CampaignStrategyAgent
 from marketpilot.agents.content_copywriting import ContentCopywritingAgent
+from marketpilot.agents.creative_direction import CreativeDirectionAgent
+from marketpilot.agents.email_marketing import EmailMarketingAgent
 from marketpilot.agents.market_research import MarketResearchAgent
+from marketpilot.agents.seo_keyword import SeoKeywordAgent
+from marketpilot.agents.social_media import SocialMediaAgent
 from marketpilot.core.errors import ConfigurationError, NotFoundError
 
 AgentStatus = Literal["active", "planned"]
@@ -105,13 +112,19 @@ class AgentRegistry:
 def build_default_registry(
     *,
     market_research_agent: BaseAgent[Any, Any] | None = None,
+    audience_persona_agent: BaseAgent[Any, Any] | None = None,
+    seo_keyword_agent: BaseAgent[Any, Any] | None = None,
     campaign_strategy_agent: BaseAgent[Any, Any] | None = None,
     content_copywriting_agent: BaseAgent[Any, Any] | None = None,
+    creative_direction_agent: BaseAgent[Any, Any] | None = None,
+    social_media_agent: BaseAgent[Any, Any] | None = None,
+    email_marketing_agent: BaseAgent[Any, Any] | None = None,
+    brand_safety_agent: BaseAgent[Any, Any] | None = None,
+    analytics_optimization_agent: BaseAgent[Any, Any] | None = None,
 ) -> AgentRegistry:
-    """Create the default registry with the 3 active agents and 7 planned entries."""
+    """Create the default registry with all 10 active MarketPilot AI agents."""
     registry = AgentRegistry()
 
-    # Active Phase 3 agents
     registry.register(
         AgentMetadata(
             agent_id="market_research",
@@ -119,7 +132,7 @@ def build_default_registry(
             status="active",
             allowed_tools=("read_demo_fixtures",),
             requires_approval_for_outputs=False,
-            phase_note="Phase 3-4 active (Mock/Demo Mode)",
+            phase_note="Active (Mock/Demo Mode)",
         ),
         agent=market_research_agent or MarketResearchAgent(),
     )
@@ -130,7 +143,7 @@ def build_default_registry(
             status="active",
             allowed_tools=("budget_calculator",),
             requires_approval_for_outputs=False,
-            phase_note="Phase 3-4 active (Mock/Demo Mode)",
+            phase_note="Active (Mock/Demo Mode)",
         ),
         agent=campaign_strategy_agent or CampaignStrategyAgent(),
     )
@@ -141,43 +154,86 @@ def build_default_registry(
             status="active",
             allowed_tools=("brand_safety_check", "sim_record_draft"),
             requires_approval_for_outputs=True,
-            phase_note="Phase 3-4 active (Mock/Demo Mode)",
+            phase_note="Active (Mock/Demo Mode)",
         ),
         agent=content_copywriting_agent or ContentCopywritingAgent(),
     )
-
-    # Planned Phase 8 agents (metadata only — not implemented yet)
-    planned_specs = (
-        ("audience_persona", "Audience & Persona", (), False, "Phase 8A"),
-        ("seo_keyword", "SEO & Keyword", ("read_demo_fixtures",), False, "Phase 8A"),
-        ("social_media", "Social Media", ("sim_publish_social",), True, "Phase 8B"),
-        ("email_marketing", "Email Marketing", ("sim_send_email",), True, "Phase 8B"),
-        ("creative_direction", "Creative Direction", (), True, "Phase 8B"),
-        (
-            "analytics_optimization",
-            "Analytics & Optimization",
-            ("sim_record_analytics",),
-            False,
-            "Phase 8C",
+    registry.register(
+        AgentMetadata(
+            agent_id="audience_persona",
+            display_name="Audience & Persona",
+            status="active",
+            allowed_tools=(),
+            requires_approval_for_outputs=False,
+            phase_note="Phase 8A active (Mock/Demo Mode)",
         ),
-        (
-            "brand_safety",
-            "Brand Safety & Compliance",
-            ("brand_safety_check",),
-            False,
-            "Phase 8C",
-        ),
+        agent=audience_persona_agent or AudiencePersonaAgent(),
     )
-    for agent_id, name, tools, needs_approval, phase_note in planned_specs:
-        registry.register(
-            AgentMetadata(
-                agent_id=agent_id,
-                display_name=name,
-                status="planned",
-                allowed_tools=tools,
-                requires_approval_for_outputs=needs_approval,
-                phase_note=phase_note,
-            )
-        )
+    registry.register(
+        AgentMetadata(
+            agent_id="seo_keyword",
+            display_name="SEO & Keyword",
+            status="active",
+            allowed_tools=("read_demo_fixtures",),
+            requires_approval_for_outputs=False,
+            phase_note="Phase 8A active (Mock/Demo Mode)",
+        ),
+        agent=seo_keyword_agent or SeoKeywordAgent(),
+    )
+    registry.register(
+        AgentMetadata(
+            agent_id="social_media",
+            display_name="Social Media",
+            status="active",
+            allowed_tools=("sim_publish_social",),
+            requires_approval_for_outputs=True,
+            phase_note="Phase 8B active (Mock/Demo Mode — drafts only)",
+        ),
+        agent=social_media_agent or SocialMediaAgent(),
+    )
+    registry.register(
+        AgentMetadata(
+            agent_id="email_marketing",
+            display_name="Email Marketing",
+            status="active",
+            allowed_tools=("sim_send_email",),
+            requires_approval_for_outputs=True,
+            phase_note="Phase 8B active (Mock/Demo Mode — drafts only)",
+        ),
+        agent=email_marketing_agent or EmailMarketingAgent(),
+    )
+    registry.register(
+        AgentMetadata(
+            agent_id="creative_direction",
+            display_name="Creative Direction",
+            status="active",
+            allowed_tools=(),
+            requires_approval_for_outputs=True,
+            phase_note="Phase 8B active (Mock/Demo Mode — text briefs only)",
+        ),
+        agent=creative_direction_agent or CreativeDirectionAgent(),
+    )
+    registry.register(
+        AgentMetadata(
+            agent_id="analytics_optimization",
+            display_name="Analytics & Optimization",
+            status="active",
+            allowed_tools=("sim_record_analytics",),
+            requires_approval_for_outputs=False,
+            phase_note="Phase 8C active (Mock/Demo Mode — simulated metrics)",
+        ),
+        agent=analytics_optimization_agent or AnalyticsOptimizationAgent(),
+    )
+    registry.register(
+        AgentMetadata(
+            agent_id="brand_safety",
+            display_name="Brand Safety & Compliance",
+            status="active",
+            allowed_tools=("brand_safety_check",),
+            requires_approval_for_outputs=False,
+            phase_note="Phase 8C active (deterministic non-overridable checks)",
+        ),
+        agent=brand_safety_agent or BrandSafetyAgent(),
+    )
 
     return registry

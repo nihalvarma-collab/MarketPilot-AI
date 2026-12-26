@@ -103,7 +103,56 @@ async def test_campaign_strategy_agent_validates_budget_and_shares() -> None:
     )
     assert strategy_output.input_artifact_ids == ("art_mr_1",)
     assert sum(c.share_percent for c in strategy_output.payload.channel_plan) == 100
+    assert (
+        sum(
+            (c.allocated_budget_usd for c in strategy_output.payload.channel_plan),
+            Decimal("0.00"),
+        )
+        == Decimal("500.00")
+    )
     assert strategy_output.is_simulated is True
+
+
+async def test_brewnest_fixture_matches_500_budget_and_rejects_mismatch() -> None:
+    provider = MockLLMProvider(fixtures=create_brewnest_mock_fixtures())
+    profile = get_brewnest_profile()
+    req_500 = get_default_brewnest_campaign_request()
+    assert req_500.budget_usd == Decimal("500.00")
+
+    mr_out = await MarketResearchAgent().run(
+        MarketResearchInput(business_profile=profile, campaign_request=req_500),
+        llm_provider=provider,
+        artifact_id="mr_500",
+    )
+    cs_out = await CampaignStrategyAgent().run(
+        CampaignStrategyInput(
+            business_profile=profile,
+            campaign_request=req_500,
+            research_report=mr_out.payload,
+        ),
+        llm_provider=provider,
+        artifact_id="cs_500",
+    )
+    allocated = sum(
+        (c.allocated_budget_usd for c in cs_out.payload.channel_plan),
+        Decimal("0.00"),
+    )
+    assert allocated == Decimal("500.00")
+    assert sum(c.share_percent for c in cs_out.payload.channel_plan) == 100
+
+    # Validation remains strict when requested budget does not match fixture allocation.
+    req_mismatch = req_500.model_copy(update={"budget_usd": Decimal("5000.00")})
+    with pytest.raises(ValidationFailureError, match="does not match requested budget") as exc:
+        await CampaignStrategyAgent().run(
+            CampaignStrategyInput(
+                business_profile=profile,
+                campaign_request=req_mismatch,
+                research_report=mr_out.payload,
+            ),
+            llm_provider=provider,
+            artifact_id="cs_mismatch",
+        )
+    assert exc.value.code == "BUDGET_TOTAL_MISMATCH"
 
 
 async def test_campaign_strategy_rejects_bad_share_sum_and_budget_mismatch() -> None:
@@ -146,8 +195,8 @@ async def test_campaign_strategy_rejects_bad_share_sum_and_budget_mismatch() -> 
         {
             "channel": "instagram",
             "share_percent": 100,
-            "allocated_budget_usd": "2000.00",
-            "rationale": "Budget does not match $5,000 request.",
+            "allocated_budget_usd": "200.00",
+            "rationale": "Budget does not match $500 request.",
         }
     ]
     bad_fixtures_2 = dict(base_fixtures)

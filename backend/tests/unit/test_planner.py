@@ -23,13 +23,52 @@ def test_classify_intent_variants() -> None:
         classify_intent("Build a 90-day SEO and keyword strategy for organic traffic")
         == WorkflowIntent.SEO_CONTENT_STRATEGY
     )
+    assert (
+        classify_intent("Run an analytics review for last month")
+        == WorkflowIntent.ANALYTICS_REVIEW
+    )
+    assert (
+        classify_intent("Prepare channel prep social and email sequence")
+        == WorkflowIntent.CHANNEL_PREPARATION
+    )
+    assert (
+        classify_intent(
+            "Launch a coffee campaign",
+            explicit_intent=WorkflowIntent.ANALYTICS_REVIEW,
+        )
+        == WorkflowIntent.ANALYTICS_REVIEW
+    )
 
 
-def test_build_task_plan_full_and_strategy_only_are_executable() -> None:
+def test_all_five_task_plans_are_executable_with_10_active_agents() -> None:
     registry = build_default_registry()
+
     full_plan = build_task_plan(WorkflowIntent.FULL_CAMPAIGN, registry=registry)
     assert full_plan.is_executable_now is True
-    assert full_plan.topological_order() == ("t_research", "t_strategy", "t_copy")
+    assert full_plan.missing_agents == ()
+    assert set(full_plan.ordered_agent_ids()) == {
+        "market_research",
+        "audience_persona",
+        "campaign_strategy",
+        "content_copywriting",
+        "creative_direction",
+        "social_media",
+        "email_marketing",
+        "brand_safety",
+        "analytics_optimization",
+    }
+
+    seo_plan = build_task_plan(WorkflowIntent.SEO_CONTENT_STRATEGY, registry=registry)
+    assert seo_plan.is_executable_now is True
+    assert seo_plan.missing_agents == ()
+    assert seo_plan.ordered_agent_ids() == (
+        "market_research",
+        "audience_persona",
+        "seo_keyword",
+        "campaign_strategy",
+        "content_copywriting",
+        "brand_safety",
+    )
 
     strategy_plan = build_task_plan(
         WorkflowIntent.STRATEGY_ONLY,
@@ -37,19 +76,28 @@ def test_build_task_plan_full_and_strategy_only_are_executable() -> None:
         registry=registry,
     )
     assert strategy_plan.is_executable_now is True
-    assert strategy_plan.topological_order() == ("t_research", "t_strategy")
+    assert strategy_plan.missing_agents == ()
+    assert strategy_plan.ordered_agent_ids() == ("market_research", "campaign_strategy")
 
+    channel_plan = build_task_plan(WorkflowIntent.CHANNEL_PREPARATION, registry=registry)
+    assert channel_plan.is_executable_now is True
+    assert channel_plan.missing_agents == ()
+    assert set(channel_plan.ordered_agent_ids()) == {
+        "campaign_strategy",
+        "content_copywriting",
+        "social_media",
+        "email_marketing",
+        "creative_direction",
+        "brand_safety",
+    }
 
-def test_build_task_plan_seo_flags_planned_seo_agent() -> None:
-    registry = build_default_registry()
-    seo_plan = build_task_plan(WorkflowIntent.SEO_CONTENT_STRATEGY, registry=registry)
-    assert seo_plan.is_executable_now is False
-    assert seo_plan.missing_agents == ("seo_keyword",)
-    assert seo_plan.topological_order() == ("t_research", "t_seo", "t_strategy", "t_copy")
+    analytics_plan = build_task_plan(WorkflowIntent.ANALYTICS_REVIEW, registry=registry)
+    assert analytics_plan.is_executable_now is True
+    assert analytics_plan.missing_agents == ()
+    assert analytics_plan.ordered_agent_ids() == ("analytics_optimization",)
 
 
 def test_task_plan_rejects_cycles_self_deps_duplicates_unknowns_and_overflow() -> None:
-    # Self-dependency
     with pytest.raises(ValidationError, match="cannot depend on itself"):
         TaskPlan(
             intent=WorkflowIntent.FULL_CAMPAIGN,
@@ -64,7 +112,6 @@ def test_task_plan_rejects_cycles_self_deps_duplicates_unknowns_and_overflow() -
             ),
         )
 
-    # 2-node cycle
     with pytest.raises(ValidationError, match="dependency cycle"):
         TaskPlan(
             intent=WorkflowIntent.FULL_CAMPAIGN,
@@ -86,7 +133,6 @@ def test_task_plan_rejects_cycles_self_deps_duplicates_unknowns_and_overflow() -
             ),
         )
 
-    # 3-node cycle
     with pytest.raises(ValidationError, match="dependency cycle"):
         TaskPlan(
             intent=WorkflowIntent.FULL_CAMPAIGN,
@@ -115,7 +161,6 @@ def test_task_plan_rejects_cycles_self_deps_duplicates_unknowns_and_overflow() -
             ),
         )
 
-    # Duplicate task_id
     with pytest.raises(ValidationError, match="duplicate task_id"):
         TaskPlan(
             intent=WorkflowIntent.FULL_CAMPAIGN,
@@ -135,7 +180,6 @@ def test_task_plan_rejects_cycles_self_deps_duplicates_unknowns_and_overflow() -
             ),
         )
 
-    # Unknown dependency
     with pytest.raises(ValidationError, match="unknown dependencies"):
         TaskPlan(
             intent=WorkflowIntent.FULL_CAMPAIGN,
@@ -150,7 +194,6 @@ def test_task_plan_rejects_cycles_self_deps_duplicates_unknowns_and_overflow() -
             ),
         )
 
-    # Exceeds max_tasks
     with pytest.raises(ValidationError, match="exceeding max_tasks"):
         TaskPlan(
             intent=WorkflowIntent.FULL_CAMPAIGN,

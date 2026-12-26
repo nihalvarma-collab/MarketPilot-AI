@@ -34,7 +34,7 @@ class CampaignStrategyAgent(BaseAgent[CampaignStrategyInput, CampaignStrategyBri
             "positioning, channel allocation summing to exactly 100%, timeline, and KPI targets. "
             "Return a JSON object matching CampaignStrategyBrief."
         )
-        context = (
+        blocks = [
             UntrustedContextBlock(
                 label="business_profile",
                 content=json.dumps(agent_input.business_profile.model_dump(mode="json")),
@@ -43,11 +43,29 @@ class CampaignStrategyAgent(BaseAgent[CampaignStrategyInput, CampaignStrategyBri
                 label="campaign_request",
                 content=json.dumps(agent_input.campaign_request.model_dump(mode="json")),
             ),
-            UntrustedContextBlock(
-                label="market_research_report",
-                content=json.dumps(agent_input.research_report.model_dump(mode="json")),
-            ),
-        )
+        ]
+        if agent_input.research_report is not None:
+            blocks.append(
+                UntrustedContextBlock(
+                    label="market_research_report",
+                    content=json.dumps(agent_input.research_report.model_dump(mode="json")),
+                )
+            )
+        if agent_input.audience_report is not None:
+            blocks.append(
+                UntrustedContextBlock(
+                    label="audience_persona_report",
+                    content=json.dumps(agent_input.audience_report.model_dump(mode="json")),
+                )
+            )
+        if agent_input.seo_plan is not None:
+            blocks.append(
+                UntrustedContextBlock(
+                    label="seo_keyword_plan",
+                    content=json.dumps(agent_input.seo_plan.model_dump(mode="json")),
+                )
+            )
+        context = tuple(blocks)
         return LLMRequest(
             prompt_template_id=self.prompt_template_id,
             agent_id=self.agent_id,
